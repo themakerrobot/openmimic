@@ -111,6 +111,7 @@ class Monitor:
             mon.robot = robot
             for arm in ([robot.left_arm, robot.right_arm] if hasattr(robot, "left_arm") else [robot]):
                 _prepare_bus(arm)
+                _goal_before_torque(arm.bus)
             r = c(*a, **k)
             try:
                 import openmimic_health
@@ -325,6 +326,22 @@ def _prepare_bus(arm):
     finally:
         if bus.is_connected:
             bus.disconnect(disable_torque=False)
+
+
+def _goal_before_torque(bus):
+    """토크를 켜기 바로 전에 Goal_Position = Present_Position 을 다시 씁니다 (이 버스의 enable_torque 를 감쌈).
+    _prepare_bus 에서 맞춘 뒤 lerobot connect 가 카메라를 열고(워밍업 1 초 이상) configure 를 하는 동안 토크가 꺼져 있어
+    팔이 처지면, 토크가 켜지는 순간 처지기 전 자세로 돌아갑니다. configure 의 모드·게인 쓰기(OMX Operating_Mode 포함)가
+    끝난 뒤인 이 자리에서 다시 맞추면 그 틈이 수 ms 로 줄어듭니다. 맞추지 못하면 토크를 켜지 않고 예외를 냅니다."""
+    orig = bus.enable_torque
+
+    def enable_torque(motors=None, num_retry=0):
+        names = [motors] if isinstance(motors, str) else motors
+        pos = bus.sync_read("Present_Position", names, normalize=False, num_retry=3)
+        bus.sync_write("Goal_Position", pos, normalize=False, num_retry=3)
+        return orig(motors, num_retry=num_retry)
+
+    bus.enable_torque = enable_torque
 
 
 def _release(robot):

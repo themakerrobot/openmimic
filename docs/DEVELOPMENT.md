@@ -244,14 +244,16 @@ CLI 처럼 "중앙에 놓고 Enter" 로 잡은 자세가 실제 중앙에서 벗
 1. `bus.connect()` → 모든 모터 `Torque_Enable=0` (Feetech 는 `Lock=0` 도)
 2. 파일과 보드가 다르면 **토크가 꺼진 상태에서** `write_calibration`
 3. `Goal_Position = Present_Position`
-4. 카메라 → `configure()` (토크가 켜짐 — lerobot 과 같은 최종 상태)
+4. 카메라 → `configure()` (토크가 켜짐 — lerobot 과 같은 최종 상태). 카메라 워밍업(1 초 이상) 동안 토크가 꺼져 있어 팔이 처질 수 있으므로,
+   `configure()` 가 토크를 켜는 바로 그 자리(`bus.enable_torque`, 모드·게인 쓰기가 끝난 뒤)에서 `Goal_Position = Present_Position` 을 한 번 더 씁니다
 
 lerobot `bus.connect()` 는 모터 확인 실패 때 포트를 연 채로 예외를 내서, 실패하면 `close_arm()` 이 포트·카메라를 닫습니다.
 
 **롤아웃도 같은 순서.** 롤아웃은 lerobot `robot.connect()` 를 그대로 쓰므로, 감싼 `connect` 가 먼저 팔마다 `_prepare_bus()` 로
 포트를 열어 토크 끄기 → (파일과 다르면) `write_calibration` → `Goal_Position = Present_Position` 을 하고 포트를 닫습니다(토크는 꺼진 채).
-이어지는 lerobot `connect()` 는 캘리브레이션이 맞으니 `calibrate()` 를 건너뛰고(OMX 가 공장값으로 덮어쓰지 않음), `configure()` 가 토크를 켜도
-목표가 현재 위치라 튀지 않습니다 — 이 움직임은 `send_action` 을 거치지 않아 `max_relative_target` 이 막지 못합니다.
+이어지는 lerobot `connect()` 는 캘리브레이션이 맞으니 `calibrate()` 를 건너뛰고(OMX 가 공장값으로 덮어쓰지 않음), `configure()` 가 토크를 켤 때는
+감싼 `enable_torque`(`_goal_before_torque`)가 바로 전에 Goal 을 현재 위치로 다시 맞춰 튀지 않습니다 — 이 움직임은 `send_action` 을 거치지 않아
+`max_relative_target` 이 막지 못합니다. 맞추지 못하면 토크를 켜지 않고 실패로 끝냅니다.
 롤아웃이 끝나거나 준비 중 실패하면 `_release()` 가 **버스마다** 토크를 풀고 닫습니다. 양팔 lerobot 로봇의 `is_connected` 는 '두 팔 모두' 라
 한쪽 연결이 실패하면 `disconnect()` 가 예외를 내고, 이미 토크가 켜진 다른 팔이 남기 때문입니다.
 

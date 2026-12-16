@@ -1801,10 +1801,25 @@ def connect_follower(dev, board_calib=None):
         bus.sync_write("Goal_Position", pos, normalize=False)
         for cam in dev.cameras.values():
             cam.connect()
-        dev.configure()
+        # 카메라 워밍업(1 초 이상) 동안 토크가 꺼져 있어 팔이 처질 수 있습니다 — configure 가 토크를 켜기 바로 전에
+        # (모드·게인 쓰기가 끝난 뒤) Goal_Position = Present_Position 을 한 번 더 씁니다
+        bus.enable_torque = _goal_then_torque(bus, bus.enable_torque)
+        try:
+            dev.configure()
+        finally:
+            del bus.enable_torque          # 인스턴스에 붙인 감싸기만 지우면 클래스 메서드로 돌아갑니다
     except Exception:
         close_arm(dev)
         raise
+
+
+def _goal_then_torque(bus, orig):
+    def enable_torque(motors=None, num_retry=0):
+        names = [motors] if isinstance(motors, str) else motors
+        pos = bus.sync_read("Present_Position", names, normalize=False, num_retry=3)
+        bus.sync_write("Goal_Position", pos, normalize=False, num_retry=3)
+        return orig(motors, num_retry=num_retry)
+    return enable_torque
 
 
 def connect_leader(dev, board_calib=None):
