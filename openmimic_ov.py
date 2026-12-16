@@ -140,8 +140,10 @@ def load_policy(ck):
     cfg.device = "cpu"
     # 백본 가중치는 체크포인트에 이미 들어 있습니다 — ImageNet/DINOv2 가중치를 다시 내려받지 않게 합니다(오프라인 기기 대비)
     cfg.pretrained_backbone_weights = None
+    # DINOv2 경로는 비우지 않습니다 — 비우면 학습 때(허브 가중치, image_size 518)와 다른 구조로 만들어져 체크포인트를 못 읽습니다
     if getattr(cfg, "dinov2_pretrained_path", None):
-        cfg.dinov2_pretrained_path = None
+        import lerobot_policy_act2.modeling_act2 as act2_model
+        act2_model.DINOV2_LOCAL_ONLY = True
     if getattr(cfg, "action_head", "l1") == "flow" and not getattr(cfg, "flow_fixed_noise", True):
         say("  (ACT2 flow 헤드: flow_fixed_noise=false 라 샘플링에 난수가 들어갑니다 — 정합성 검증은 참고용)")
     policy = get_policy_class(cfg.type).from_pretrained(ck, config=cfg)

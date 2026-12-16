@@ -22,11 +22,13 @@ import contextlib
 import functools
 import glob
 import html
+import ipaddress
 import json
 import os
 import re
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import tarfile
@@ -34,6 +36,7 @@ import concurrent.futures
 import threading
 import time
 import zipfile
+import zlib
 from pathlib import Path
 
 import pandas as pd
@@ -267,6 +270,16 @@ async def jbody(req: Request) -> dict:
     return b
 
 
+def bstr(b, key):
+    """본문의 문자열 값(앞뒤 공백 제거). 없거나 null 이면 "", 문자열이 아니면 400 — 숫자·배열이 와도 500 이 나지 않게."""
+    v = b.get(key)
+    if v is None:
+        return ""
+    if not isinstance(v, str):
+        raise HTTPException(400, f"'{key}' 는 문자열이어야 합니다")
+    return v.strip()
+
+
 # ----------------------------- 인증 (기본 꺼짐) -------------------------------
 # 기본은 인증 없음 — http://<host>:8080 으로 바로 들어갑니다.
 # 켜려면 둘 중 하나:
@@ -319,7 +332,7 @@ p{color:#8b98a7;font-size:12px;line-height:1.6}</style>
 <input name=token placeholder="access token" autofocus autocomplete=off>
 <button>접속</button>
 <p>토큰은 서버의 <code>openmimic_token.txt</code> 에 있습니다.<br>
-해제하려면 <code>OPENMIMIC_AUTH=off</code> 로 실행하세요.</p></form>"""
+끄려면: 서버의 <code>openmimic_token.txt</code> 삭제, OPENMIMIC_TOKEN·OPENMIMIC_AUTH 없이 재시작.</p></form>"""
 
 
 @app.middleware("http")
@@ -352,6 +365,49 @@ def _same_origin(headers):
     return urlsplit(origin).netloc.lower() == host
 
 
+# DNS 리바인딩 막기 — 인증이 꺼져 있으면(기본) 외부 웹페이지가 자기 도메인(evil.example)을 이 PC 의 IP 로 다시 풀어
+# '같은 출처' 로 위장할 수 있습니다 (Origin·Host 가 둘 다 evil.example). 그런 도메인은 공개 DNS 이름이므로
+# IP 주소·localhost·점 없는 PC 이름·사설 접미사(.local 등)만 받고, 그 밖의 이름은 OPENMIMIC_ALLOWED_HOSTS 로 허용합니다.
+_LAN_SUFFIXES = (".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain", ".localhost")
+# 환경 변수 또는 openmimic_allowed_hosts.txt (자동 시작 서비스처럼 환경 변수가 안 넘어가는 경우 — 쉼표·줄바꿈으로 여러 개)
+def _allowed_hosts():
+    raw = os.environ.get("OPENMIMIC_ALLOWED_HOSTS", "")
+    try:
+        raw += "," + (PROJ / "openmimic_allowed_hosts.txt").read_text(encoding="utf-8")
+    except OSError:
+        pass
+    return {h.strip().lower() for h in re.split(r"[,\s]+", raw) if h.strip()}
+
+
+_ALLOWED_HOSTS = _allowed_hosts()
+
+
+def host_ok(headers):
+    if AUTH_TOKEN is not None:          # 인증이 켜져 있으면 토큰 쿠키가 다른 도메인으로 가지 않습니다
+        return True
+    raw = (headers.get("host") or "").strip().lower()
+    if not raw:
+        return True
+    from urllib.parse import urlsplit
+    try:
+        name = urlsplit("//" + raw).hostname or ""
+    except ValueError:
+        return False
+    if name in _ALLOWED_HOSTS or "*" in _ALLOWED_HOSTS:
+        return True
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        pass
+    return ("." not in name or name.endswith(_LAN_SUFFIXES)
+            or name == socket.gethostname().lower())
+
+
+HOST_REFUSED = ("이 주소 이름으로는 접속을 받지 않습니다 (인증이 꺼져 있을 때 다른 사이트가 이 PC 를 조종하는 것을 막기 위함) — "
+                "IP 주소로 접속하거나, 서버를 OPENMIMIC_ALLOWED_HOSTS=이름 으로 켜세요")
+
+
 # 팔(시리얼)·GPU 를 잡는 '시작' 요청들은 한 번에 하나씩 처리합니다.
 # 검사(exclusive_busy)와 시작 사이에 await 가 있어서, 두 번 누르면 둘 다 검사를 통과해
 # 같은 포트를 두 번 여는 경쟁이 생기기 때문입니다.
@@ -371,6 +427,8 @@ _START_GATE = asyncio.Lock()
 
 @app.middleware("http")
 async def guard_middleware(request: Request, call_next):
+    if not host_ok(request.headers):
+        return JSONResponse({"error": HOST_REFUSED}, status_code=403)
     if request.method == "POST":
         if not _same_origin(request.headers):
             return JSONResponse({"error": "다른 사이트에서 온 요청은 받지 않습니다"}, status_code=403)
@@ -440,11 +498,16 @@ def _i18n():
 _JOSA = set("을를이가은는에로와과의도만")
 
 
+def _hangul(ch):
+    return bool(ch) and "\uac00" <= ch <= "\ud7a3"
+
+
 def to_en(text):
     t = _i18n()
     if not t or t["rx"] is None:
         return text
-    if len(text) <= 200_000:
+    # 짧은 조각만 캐시합니다 — 작업 로그 화면처럼 매번 내용이 다른 긴 페이지까지 담으면 캐시가 수백 MB 로 커집니다
+    if len(text) <= 16_000:
         return _to_en_cached(text)          # 같은 화면·같은 문구는 다시 번역하지 않습니다 (사전이 바뀌면 비움)
     return _to_en(text, t)
 
@@ -458,16 +521,20 @@ def _to_en(text, t):
 
     def rep(mt):
         k, v = mt.group(0), t["map"][mt.group(0)]
+        a = text[mt.start() - 1] if mt.start() else ""
+        z = text[mt.end()] if mt.end() < len(text) else ""
+        # 한 글자 낱말(대·분·초·회·예·의)은 다른 낱말 속에서도 맞습니다 (그대로 → 그cam(s)로, 초기화 → s기화).
+        # 앞뒤에 한글이 붙어 있으면 낱말의 일부이므로 바꾸지 않습니다 (2대 · 3분 · '예' 만 바뀜)
+        if len(k) == 1 and (_hangul(a) or _hangul(z)):
+            return k
         if not v.strip():
             return v
         # 한국어는 조사를 태그·영문 뒤에 붙여 씁니다 (<b>설정 저장</b>을 → </b> to apply) — 영어는 띄어야 합니다
-        a = text[mt.start() - 1] if mt.start() else ""
         lt = text.rfind("<", 0, mt.start())
         closing = a == ">" and lt >= 0 and text.startswith("</", lt)      # </b>을 → 띄움, <b>저장 → 안 띄움
         if a and v[0].isalnum() and (closing or a in ")]}" or (a.isascii() and a.isalnum())
                                      or (a in "'\"`" and k[0] in _JOSA)):
             v = " " + v
-        z = text[mt.end()] if mt.end() < len(text) else ""
         if v[-1].isalnum() and z.isascii() and z.isalnum():
             v += " "
         return v
@@ -491,7 +558,7 @@ NAV_EN = {"셋업": "Setup", "캘리브레이션": "Calibration", "제어": "Con
           "정책": "Policy", "배치": "Batch", "step 수": "Steps", "녹화": "Recording",
           # 큰 탭·하위 탭
           "데이터": "Data", "포트·카메라": "Ports & cameras", "새 학습": "New training", "셋업 마법사": "Setup wizard",
-          "끝남": "Done", "실행 중": "Running", "전체화면": "Fullscreen"}
+          "끝남": "Done", "실행 중": "Running", "전체화면": "Fullscreen", "현재값": "Current"}
 _NAV_RE = re.compile(r'(<span class=(?:tl|jobk)[^>]*>|<h2>|<b class=gsname>|<th[^>]*>|<p class=eyebrow>|<label class=f>'
                      r'|<a class=btnlink [^>]*>|<a href="/[^"]*">)'
                      r'([^<]+?)( ?</span>| ?</h2>| ?</b>| ?</th>| ?</p>| <| ?</a>)')
@@ -565,7 +632,7 @@ def switch_lang(request: Request, to: str = ""):
 
 
 def ws_authed(sock: WebSocket):
-    if not _same_origin(sock.headers):
+    if not _same_origin(sock.headers) or not host_ok(sock.headers):
         return False
     return AUTH_TOKEN is None or token_ok(sock.cookies.get(COOKIE))
 
@@ -1381,9 +1448,12 @@ _JOB_CACHE = {}       # 작업 파일 경로 -> (mtime_ns, 내용) — 화면마
 
 def _load_job(jf):
     try:
-        m = jf.stat().st_mtime_ns
+        st = jf.stat()
     except OSError:
         return {}
+    # mtime 만 보면 같은 시각 틱(NTFS ~15ms) 안에 연달아 쓴 작업 파일(빈 파일 → pid 없음 → pid)을 놓쳐
+    # 실행 중인 작업이 '안 도는 것' 으로 남습니다. os.replace 로 쓰므로 inode·크기도 같이 봅니다
+    m = (st.st_mtime_ns, st.st_size, st.st_ino)
     hit = _JOB_CACHE.get(jf)
     if hit and hit[0] == m:
         return dict(hit[1])
@@ -2103,6 +2173,7 @@ class CamStreamer:
         self.cams = {}
         self.errors = {}
         for name, spec in CAM_SPECS.items():
+            cam = None
             try:
                 idx, backend = P.resolve_camera(spec["index_or_path"])
                 idx = idx if isinstance(idx, int) else Path(str(idx))
@@ -2115,6 +2186,13 @@ class CamStreamer:
                 cam.connect()
                 self.cams[name] = cam
             except Exception as e:
+                # lerobot connect 는 캡처를 열고 읽기 스레드를 띄운 '뒤에' 설정·워밍업에서 실패할 수 있습니다 — 닫지 않으면
+                # 스레드가 카메라를 계속 잡아 다음 제어·수집에서 열리지 않습니다
+                if cam is not None:
+                    try:
+                        cam.disconnect()
+                    except Exception:      # noqa: BLE001
+                        pass
                 hint = failure_hint(str(e))
                 self.errors[name] = f"{type(e).__name__}: {e}" + (f" — {hint}" if hint else "")
                 print(f"[openmimic] 카메라 '{name}' 열기 실패: {e}")
@@ -3192,8 +3270,8 @@ def api_projects():
 @app.post("/api/projects/save")
 async def api_project_save(req: Request):
     b = await jbody(req)
-    name = (b.get("name") or "").strip()
-    old = (b.get("old") or "").strip()
+    name = bstr(b, "name")
+    old = bstr(b, "old")
     if not safe_name(name):
         return JSONResponse({"error": "프로젝트 이름은 영문/숫자/._- 만"}, status_code=400)
     d = load_projects()
@@ -3201,7 +3279,7 @@ async def api_project_save(req: Request):
         return JSONResponse({"error": f"프로젝트 없음: {old}"}, status_code=400)
     if name != old and name in d["projects"]:
         return JSONResponse({"error": f"이미 있는 프로젝트: {name}"}, status_code=400)
-    task = (b.get("task") or "").strip()[:300]
+    task = bstr(b, "task")[:300]
     # 프로젝트 = 환경 하나. 새 프로젝트는 같은 이름의 빈 환경을 만들고, 이름을 바꾸면 그 환경 이름도 같이 바꿉니다
     if not old or name != old:
         if _env_file(name).exists():
@@ -3243,7 +3321,7 @@ async def api_project_save(req: Request):
 @app.post("/api/projects/activate")
 async def api_project_activate(req: Request):
     b = await jbody(req)
-    name = (b.get("name") or "").strip()
+    name = bstr(b, "name")
     d = load_projects()
     if name and name not in d["projects"]:
         return JSONResponse({"error": f"프로젝트 없음: {name}"}, status_code=400)
@@ -3269,7 +3347,7 @@ async def api_project_activate(req: Request):
 async def api_project_delete(req: Request):
     b = await jbody(req)
     d = load_projects()
-    name = (b.get("name") or "").strip()
+    name = bstr(b, "name")
     if name not in d["projects"]:
         return JSONResponse({"error": f"프로젝트 없음: {name}"}, status_code=400)
     env = d["projects"][name].get("env", "")
@@ -3298,11 +3376,11 @@ async def api_project_delete(req: Request):
 async def api_project_assign(req: Request):
     b = await jbody(req)
     kind = b.get("kind")
-    item = (b.get("item") or "").strip()
+    item = bstr(b, "item")
     if kind not in ("datasets", "models") or not safe_name(item):
         return JSONResponse({"error": "잘못된 요청"}, status_code=400)
     try:
-        assign_to_project(kind, item, (b.get("project") or "").strip())
+        assign_to_project(kind, item, bstr(b, "project"))
     except ValueError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
     return await asyncio.to_thread(projects_view)
@@ -3664,7 +3742,7 @@ def api_ep_data(ds: str, ep: int):
 @app.post("/api/rename_dataset/{ds}")
 async def api_rename_dataset(ds: str, req: Request):
     b = await jbody(req)
-    new = (b.get("new") or "").strip()
+    new = bstr(b, "new")
     if not safe_name(ds) or not safe_name(new):
         return JSONResponse({"error": "데이터셋 이름은 영문/숫자/._- 만"}, status_code=400)
     src, dst = DATA_ROOT / ds, DATA_ROOT / new
@@ -3743,6 +3821,18 @@ def api_delete(ds: str):
     j = dataset_busy(ds)
     if j:
         return JSONResponse({"error": f"실행 중인 작업({j['id']})이 이 데이터셋을 사용 중"}, status_code=400)
+    # lerobot 은 원본을 <ds>_old 로 옮긴 '뒤에' 번호를 검사합니다 — 잘못된 번호나 전부 지우기면 작업이 실패하고
+    # 데이터셋이 목록에서 사라진 채 _old 에만 남으므로 여기서 먼저 막습니다
+    total = load_json(root / "meta/info.json", {}).get("total_episodes")
+    if not isinstance(total, int) or total <= 0:
+        return JSONResponse({"error": "에피소드 수를 읽지 못했습니다 (meta/info.json) — 데이터셋 탭에서 복구부터 하세요"},
+                            status_code=400)
+    bad = [e for e in marks if not isinstance(e, int) or not 0 <= e < total]
+    if bad:
+        return JSONResponse({"error": f"없는 에피소드 번호가 표시돼 있습니다: {bad} — 표시를 풀고 다시 고르세요"}, status_code=400)
+    if len(set(marks)) >= total:
+        return JSONResponse({"error": "모든 에피소드를 지울 수는 없습니다 — 데이터셋 자체를 지우려면 데이터셋 삭제를 쓰세요"},
+                            status_code=400)
     # --new_root 를 같은 폴더로 줘야 '제자리 편집' 이 됩니다. 안 주면 HF_HOME 설정에 따라
     # ~/.cache 쪽에 결과가 생기고 원본은 그대로 남습니다. 제자리 편집이면 lerobot 이 원본을
     # <ds>_old 로 옮겨 백업합니다 (이미 있으면 lerobot 이 지우고 새로 만듦).
@@ -3967,7 +4057,7 @@ async def api_record(req: Request):
     if busy:
         return JSONResponse({"error": f"{busy['id']} 실행 중 — 종료 후 시작하세요"}, status_code=400)
     if b.get("mode") == "resume":
-        ds = (b.get("resume_ds") or "").strip()
+        ds = bstr(b, "resume_ds")
         if not safe_name(ds):
             return JSONResponse({"error": "데이터셋 이름은 영문/숫자/._- 만"}, status_code=400)
         root = DATA_ROOT / ds
@@ -3982,7 +4072,7 @@ async def api_record(req: Request):
             return JSONResponse({"error": f"실행 중인 작업({j['id']})이 이 데이터셋을 사용 중"}, status_code=400)
         resume, name = True, ds
     else:
-        name = (b.get("name") or "").strip()
+        name = bstr(b, "name")
         if not safe_name(name):
             return JSONResponse({"error": "데이터셋 이름은 영문/숫자/._- 만"}, status_code=400)
         if (DATA_ROOT / name).exists():
@@ -4098,7 +4188,13 @@ def rollout_rename_map(rel):
         [k for k, f in (cfg.get("input_features") or {}).items() if k.startswith(pre) and (f or {}).get("type") == "VISUAL"]
     if not want or not mine or all(k in mine for k in want) or len(mine) < len(want):
         return {}, ""
-    rmap = dict(zip(cam_order(mine), want))
+    # 이름이 같은 카메라는 그대로 두고, 남은 것끼리 양쪽 모두 전경 → 손목 순으로 맞춥니다
+    # (한쪽만 정렬하면 [wrist, front] 정책에 [top, wrist] 셋업이 top→wrist, wrist→front 로 뒤바뀝니다)
+    rest = [k for k in want if k not in mine]
+    spare = [k for k in mine if k not in want]
+    if len(spare) < len(rest):
+        return {}, ""
+    rmap = dict(zip(cam_order(spare), cam_order(rest)))
     note = "카메라 연결: " + ", ".join(f"{a[len(pre):]} → {b[len(pre):]}" for a, b in rmap.items())
     return rmap, note
 
@@ -4119,20 +4215,33 @@ def policy_fit(rel):
     inv = {v: k[len(pre):] for k, v in rmap.items()}          # 정책 카메라 키 → 내 카메라 이름
     if note:
         warns.append(note)
+    # SmolVLA 는 smolvla_base 의 입력 칸(camera1~3, 관절 6개)을 그대로 물려받습니다. 비어 있는 카메라 칸은 건너뛰고
+    # 관절 값은 max_state_dim 까지 0 으로 채워 쓰므로, 카메라가 하나라도 연결되면 나머지 칸이 비어도 실행됩니다.
+    # 관절 수는 데이터셋에서 정해지는 동작(action) 크기로 대조합니다.
+    pads = isinstance(cfg.get("max_state_dim"), int)
+    mapped = sum(1 for k in feats if k.startswith(pre) and inv.get(k, k[len(pre):]) in CAM_SPECS)
+    want = len(CTL_JOINTS) * len(SIDES)
     for key, f in feats.items():
         shape = list(f.get("shape") or [])
         if key.startswith(pre):
             cam = inv.get(key, key[len(pre):])
             spec = CAM_SPECS.get(cam)
-            if spec is None:
+            if spec is None and pads and mapped:
+                warns.append(f"정책의 카메라 칸 '{cam}' 는 비워 두고 실행합니다 (학습 때도 비어 있던 칸이면 문제없습니다)")
+            elif spec is None:
                 errs.append(f"정책이 카메라 '{cam}' 를 씁니다 — 지금 셋업에 없습니다 (있는 것: {', '.join(CAM_SPECS) or '없음'})")
             elif ptype not in RESIZING_POLICIES and len(shape) == 3 and [int(spec["height"]), int(spec["width"])] != shape[1:]:
                 warns.append(f"카메라 '{cam}' 해상도 {spec['width']}x{spec['height']} ≠ 학습 {shape[2]}x{shape[1]}")
-        elif key == "observation.state" and shape:
-            want = len(CTL_JOINTS) * len(SIDES)
+        elif key == "observation.state" and shape and not pads:
             if shape[0] != want:
                 errs.append(f"정책의 관절 수 {shape[0]}개 ≠ 지금 구성 {want}개 ({'양팔' if BIMANUAL else '한팔'}) — "
                             "한팔/양팔 또는 기종이 학습 때와 다릅니다")
+    act = list(((cfg.get("output_features") or {}).get("action") or {}).get("shape") or [])
+    if pads and act and act[0] != want:
+        errs.append(f"정책의 관절 수 {act[0]}개 ≠ 지금 구성 {want}개 ({'양팔' if BIMANUAL else '한팔'}) — "
+                    "한팔/양팔 또는 기종이 학습 때와 다릅니다")
+    if pads and want > cfg["max_state_dim"]:
+        errs.append(f"관절 수가 이 정책의 최대치를 넘습니다 ({want} > {cfg['max_state_dim']})")
     if ptype in GPU_POLICIES and not local_cuda().get("ok"):
         warns.append(f"{ptype} 은 CUDA GPU 용입니다 — 이 기기에서 GPU 를 찾지 못해 매우 느리거나 메모리가 부족할 수 있습니다")
     if ptype == "diffusion" and (cfg.get("num_inference_steps") or cfg.get("num_train_timesteps") or 100) > 20 \
@@ -4618,7 +4727,7 @@ async def api_train(req: Request):
     busy = gpu_or_loop_busy()   # Control 수동 제어는 학습과 동시 가능
     if busy:
         return JSONResponse({"error": f"{busy['id']} 실행 중 — 종료 후 시작하세요"}, status_code=400)
-    ds = (b.get("dataset") or "").strip()
+    ds = bstr(b, "dataset")
     if not safe_name(ds):
         return JSONResponse({"error": "데이터셋 이름은 영문/숫자/._- 만"}, status_code=400)
     pol = b.get("policy") or "act"
@@ -4675,7 +4784,7 @@ async def api_train(req: Request):
 def _cloud_train(b, flavor):
     """HF 작업으로 학습. 로컬 데이터셋은 openmimic_hub.py 가 내 계정 비공개 repo 로 먼저 올립니다.
     이 기기 GPU 를 쓰지 않으므로 수집·추론·로컬 학습과 동시에 돌 수 있습니다."""
-    ds = (b.get("dataset") or "").strip()
+    ds = bstr(b, "dataset")
     if not safe_name(ds) or not (DATA_ROOT / ds / "meta/info.json").is_file():
         return JSONResponse({"error": "데이터셋 없음"}, status_code=400)
     pol = b.get("policy") or "act"
@@ -4699,7 +4808,7 @@ def _cloud_train(b, flavor):
         return JSONResponse({"error": f"{busy['id']} 가 이 데이터셋을 쓰는 중"}, status_code=400)
     steps = _clamp_int(b.get("steps"), TRAIN_POLICIES[pol]["steps"], 1, 100000000)
     batch = _clamp_int(b.get("batch"), 8, 1, 4096)
-    name = (b.get("name") or "").strip()
+    name = bstr(b, "name")
     argv = [sys.executable, str(HUB_PY), "cloud-train", f"--root={DATA_ROOT / ds}", f"--name={ds}",
             f"--flavor={flavor}", "--", *pargs, f"--steps={steps}", f"--batch_size={batch}",
             "--num_workers=4", "--save_freq=10000", "--log_freq=50"]
@@ -5035,7 +5144,7 @@ function upload(what){
   x.setRequestHeader('Content-Type','application/octet-stream');
   x.upload.onprogress=e=>{ if(e.lengthComputable) msg.textContent='올리는 중 '+Math.round(100*e.loaded/e.total)+'%'; };
   x.onload=()=>{ let d={}; try{ d=JSON.parse(x.responseText); }catch(e){}
-    if(d.error){ msg.textContent=''; alert(d.error); return; }
+    if(d.error||x.status>=400){ msg.textContent=''; alert(d.error||d.detail||('업로드 실패 (HTTP '+x.status+')')); return; }
     msg.textContent='완료: '+(d.items||[]).join(', '); setTimeout(()=>location.reload(),900); };
   x.onerror=()=>{ msg.textContent=''; alert('업로드 실패 (연결 끊김)'); };
   msg.textContent='올리는 중…'; x.send(f);
@@ -5080,7 +5189,8 @@ def _safe_extract(arc, out):
                 # extractall 대신 직접 풀어 Linux 에서도 'meta\info.json' 같은 이름의 파일 하나가 되지 않게 합니다
                 n = i.filename.replace("\\", "/")
                 parts = [x for x in n.split("/") if x not in ("", ".")]
-                if n.startswith("/") or ".." in parts or (parts and ":" in parts[0]):
+                # ':' 는 어느 칸에 있어도 거부합니다 — Windows 에서 'ds/D:/x' 를 이어 붙이면 D 드라이브 쪽으로 빠집니다
+                if n.startswith("/") or ".." in parts or any(":" in x for x in parts):
                     raise ValueError(f"위험한 경로: {i.filename}")
                 if (i.external_attr >> 16) & 0o170000 == 0o120000:
                     raise ValueError(f"링크는 받지 않습니다: {i.filename}")
@@ -5089,8 +5199,11 @@ def _safe_extract(arc, out):
                     todo.append((i, parts, n.endswith("/")))
             if total > free * 0.9:
                 raise ValueError("풀린 크기가 디스크 여유 공간보다 큽니다")
+            base = Path(out).resolve()
             for i, parts, is_dir in todo:
                 dst = Path(out).joinpath(*parts)
+                if not dst.resolve().is_relative_to(base):
+                    raise ValueError(f"위험한 경로: {i.filename}")
                 if is_dir:
                     dst.mkdir(parents=True, exist_ok=True)
                     continue
@@ -5206,7 +5319,7 @@ async def api_import(what: str, req: Request, filename: str = ""):
 
         items = await asyncio.get_running_loop().run_in_executor(None, work)
         return {"ok": True, "items": items}
-    except (ValueError, OSError, tarfile.TarError, zipfile.BadZipFile) as e:
+    except (ValueError, OSError, EOFError, zlib.error, tarfile.TarError, zipfile.BadZipFile) as e:
         return JSONResponse({"error": f"가져오기 실패: {e}"}, status_code=400)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -5244,8 +5357,9 @@ async def api_train_resume(req: Request):
         busy = dataset_busy(ds)
         if busy:
             return JSONResponse({"error": f"{busy['id']} 가 이 데이터셋을 쓰는 중"}, status_code=400)
-        if str(dcfg.get("root") or "") != str(root):
-            argv.append(f"--dataset.root={root}")
+        # 경로가 같아도 늘 붙입니다 — 이 인자로 job_uses_dataset 이 '이 데이터셋을 쓰는 중' 을 알아봐
+        # 학습 중에 삭제·이름 바꾸기·복구·에피소드 삭제를 막습니다
+        argv.append(f"--dataset.root={root}")
     try:
         jid = start_job("train", argv)
     except JobStartError as e:
@@ -5367,7 +5481,7 @@ async def api_hub_push(req: Request):
 @app.post("/api/hub/pull")
 async def api_hub_pull(req: Request):
     b = await jbody(req)
-    what, repo = b.get("kind"), (b.get("repo") or "").strip().removeprefix("https://huggingface.co/")
+    what, repo = b.get("kind"), bstr(b, "repo").removeprefix("https://huggingface.co/")
     repo = repo.removeprefix("datasets/").strip("/")
     if what not in ("dataset", "model") or not _HUB_REPO_RE.fullmatch(repo):
         return JSONResponse({"error": "repo id 는 '조직/이름' 형식입니다 (예: lerobot/svla_so101_pickplace)"}, status_code=400)
@@ -5375,7 +5489,7 @@ async def api_hub_pull(req: Request):
         argv = [sys.executable, str(HUB_PY), "pull-dataset", f"--repo={repo}", f"--dest={DATA_ROOT}"]
     else:
         argv = [sys.executable, str(HUB_PY), "pull-model", f"--repo={repo}", f"--dest={OUT_ROOT}"]
-        step = (b.get("step") or "").strip()
+        step = bstr(b, "step")
         if step:
             if not safe_name(step):
                 return JSONResponse({"error": "체크포인트 이름이 잘못됐습니다"}, status_code=400)
@@ -5440,7 +5554,7 @@ def hub_page():
         <label class=muted><input type=checkbox id=pub> 공개 (기본은 비공개)</label>
         <button onclick="push()">허브에 올리기</button>
       </div>
-      <p class=muted style="margin:6px 0 0">내 계정의 <span class=mono>사용자/데이터셋이름</span> 으로 올라갑니다. 같은 이름이 있으면 바뀐 파일만 갱신합니다.</p>
+      <p class=muted style="margin:6px 0 0">내 계정의 <span class=mono>사용자/데이터셋이름</span> 으로 올라갑니다. 같은 이름이 있으면 이 기기의 데이터셋과 같게 맞춥니다 (이 기기에 없는 예전 파일은 지움).</p>
     </div>
     <div class=card style="margin-top:12px">
       <p class=eyebrow>받기</p>
@@ -5919,7 +6033,7 @@ async def api_rollout(req: Request):
     if missing:
         return JSONResponse({"error": "캘리브레이션 없음: " + ", ".join(missing) + " — 캘리브레이션 탭에서 먼저"},
                             status_code=400)
-    if policy_needs_task(rel) and not (b.get("task") or "").strip():
+    if policy_needs_task(rel) and not bstr(b, "task"):
         return JSONResponse({"error": "이 정책은 태스크 설명(언어 지시)을 씁니다 — 태스크 설명을 넣으세요"}, status_code=400)
     miss = plugin_missing() if BIMANUAL else []
     if miss:
@@ -6463,6 +6577,9 @@ async def ws_control(sock: WebSocket):
         await sock.send_text(json.dumps({"type": "init", "error": busy_msg, "code": code}))
         await sock.close()
         return
+    # 정리(_cleanup)가 연결 도중 실패해도 돌 수 있게 미리 만들어 둡니다 — 없으면 NameError 로 팔·카메라 해제를 건너뜁니다
+    stop = {"n": 0}
+    cmd_pool = None
     try:
         try:
             for arm in ARMS.values():
@@ -6485,7 +6602,6 @@ async def ws_control(sock: WebSocket):
         # E-STOP 은 줄 서지 않습니다. 토크·팔로우 명령은 전용 스레드 하나에서 차례로 돌리고(리더 연결은 수 초 걸릴 수 있음)
         # 그동안에도 메시지를 계속 읽어, E-STOP 이 오면 바로 처리합니다. stop["n"] 은 E-STOP(또는 탭 종료) 횟수 —
         # 진행 중이던 토크 켜기·팔로우 켜기는 이 값이 바뀌었으면 더 켜지 않습니다(팔 잠금 안에서 확인).
-        stop = {"n": 0}
         cmd_pool = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="ctl-cmd")
         cmd_futs = set()
 
@@ -6545,6 +6661,9 @@ async def ws_control(sock: WebSocket):
                 if not arm.torque:
                     arm.set_torque(True, allow=_alive(n0))
                 with arm.lock:
+                    # 서보 감시가 멈춘 동안(과열·전압 강하·보호 비트)은 팔로우를 다시 켜지 않습니다 — 조건이 풀리면 감시가 비웁니다
+                    if arm.health_stop:
+                        raise RuntimeError(f"서보 상태 이상으로 멈춘 상태라 팔로우를 켜지 않습니다: {arm.health_stop}")
                     if stop["n"] == n0 and arm.torque:
                         arm.follow = True
 
@@ -6647,7 +6766,8 @@ async def ws_control(sock: WebSocket):
                     arm.stop_loop()
                 for arm in ARMS.values():
                     arm.disconnect()      # 토크 해제 + 시리얼 해제 (팔로워 먼저 — 카메라 정리보다도 먼저)
-                cmd_pool.shutdown(wait=True)   # 진행 중이던 리더 연결이 끝난 뒤에 리더를 닫아야 포트가 남지 않습니다
+                if cmd_pool is not None:
+                    cmd_pool.shutdown(wait=True)   # 진행 중이던 리더 연결이 끝난 뒤에 리더를 닫아야 포트가 남지 않습니다
                 for ldr in LEADERS.values():
                     ldr.disconnect()
                 CAMS.close()              # 탭 이탈 = 카메라 해제
@@ -6913,7 +7033,7 @@ def api_setup_cameras():
 @app.post("/api/setup/probe")
 async def api_setup_probe(req: Request):
     b = await jbody(req)
-    port = (b.get("port") or "").strip()
+    port = bstr(b, "port")
     if not serial_path_ok(port):
         return JSONResponse({"error": P.serial_port_hint()}, status_code=400)
     if WATCH.on:
@@ -6968,7 +7088,7 @@ def api_motors_state():
 @app.post("/api/setup/motors/start")
 async def api_motors_start(req: Request):
     b = await jbody(req)
-    port = (b.get("port") or "").strip()
+    port = bstr(b, "port")
     if not serial_path_ok(port):
         return JSONResponse({"error": P.serial_port_hint()}, status_code=400)
     busy = robot_busy()
@@ -7011,7 +7131,7 @@ def api_armcheck_state():
 @app.post("/api/setup/armcheck/start")
 async def api_armcheck_start(req: Request):
     b = await jbody(req)
-    port = (b.get("port") or "").strip()
+    port = bstr(b, "port")
     if not serial_path_ok(port):
         return JSONResponse({"error": P.serial_port_hint()}, status_code=400)
     role = b.get("role") if b.get("role") in ("leader", "follower") else ""
@@ -7112,7 +7232,7 @@ def api_wizard_state():
 @app.post("/api/wizard/assign")
 async def api_wizard_assign(req: Request):
     b = await jbody(req)
-    side, role, dev = b.get("side"), b.get("role"), (b.get("dev") or "").strip()
+    side, role, dev = b.get("side"), b.get("role"), bstr(b, "dev")
     if side not in ARM_CFGS or role not in ("follower", "leader"):
         return JSONResponse({"error": "side/role 이 잘못됨"}, status_code=400)
     busy = robot_busy()
@@ -7488,25 +7608,25 @@ async def _env_op(fn, *args, needs_idle=True):
 @app.post("/api/envs/activate")
 async def api_env_activate(req: Request):
     b = await jbody(req)
-    return await _env_op(activate_env, (b.get("name") or "").strip())
+    return await _env_op(activate_env, bstr(b, "name"))
 
 
 @app.post("/api/envs/save_as")
 async def api_env_save_as(req: Request):
     b = await jbody(req)
-    return await _env_op(save_env_as, (b.get("name") or "").strip())
+    return await _env_op(save_env_as, bstr(b, "name"))
 
 
 @app.post("/api/envs/rename")
 async def api_env_rename(req: Request):
     b = await jbody(req)
-    return await _env_op(rename_env, (b.get("name") or "").strip(), (b.get("new") or "").strip())
+    return await _env_op(rename_env, bstr(b, "name"), bstr(b, "new"))
 
 
 @app.post("/api/envs/delete")
 async def api_env_delete(req: Request):
     b = await jbody(req)
-    name = (b.get("name") or "").strip()
+    name = bstr(b, "name")
     # 쓰는 중인 환경을 지우면 다른 환경으로 바뀌므로, 팔을 쓰는 작업이 있으면 막습니다
     return await _env_op(delete_env, name, needs_idle=(name == env_name()))
 
@@ -7644,8 +7764,8 @@ async function open_(name){
 }
 async function del(p){
   const ownEnv=p.env===p.name && !p.env_missing;
-  if(!confirm('프로젝트 "'+p.name+'" 를 지웁니다.'+(ownEnv?' 이 프로젝트의 환경 "'+p.env+'" 도 지웁니다.':'')
-    +'\\n데이터셋·모델·캘리브레이션 파일은 그대로 남고, 데이터셋·모델은 미분류가 됩니다.')) return;
+  if(!confirm('프로젝트를 지웁니다: "'+p.name+'"'+(ownEnv?'\\n이 프로젝트의 환경도 지웁니다: "'+p.env+'"':'')
+    +'\\n데이터셋·모델·캘리브레이션 파일은 지우지 않습니다 (데이터셋·모델은 미분류로 옮겨짐).')) return;
   const r=await jpost('/api/projects/delete',{name:p.name});
   if(r.note) alert(r.note);
   paint(r);
@@ -9012,7 +9132,7 @@ async function msRefresh(){
   const doneList=MS.done.map(d=>'<span class="badge b-ok">'+E(d.name)+' = ID '+d.id+'</span>').join(' ');
   let h='<div style="margin-top:6px">'+(doneList||'<span class=muted>아직 기록된 모터 없음</span>')+'</div>';
   if(MS.stage==='running'){
-    const n=MS.idx+1, total=MS.order.length, targetId=total-MS.idx;
+    const n=MS.idx+1, total=MS.order.length, targetId=E(MS.current_id);
     h+='<div class=stagebox style="margin-top:12px"><h3>'+n+' / '+total+' · <span class=mono>'+E(MS.current)+'</span> → ID '+targetId+'</h3>'
       +'<p class=inst>보드에 <b>'+E(MS.current)+'</b> 모터 <b>하나만</b> 연결하고 전원이 들어온 상태에서 아래 버튼을 누르세요. '
       +'다른 모터는 케이블을 빼 두세요. 이미 ID 를 쓴 모터도 아직 붙이지 마세요.</p>'
@@ -9056,7 +9176,7 @@ function envPaint(d){
 }
 const ENV_RE=/^[A-Za-z0-9._-]+$/;
 async function envActivate(name){
-  if(!confirm('환경을 "'+name+'" 로 전환합니다. 저장하지 않은 셋업 변경은 사라집니다.')) return;
+  if(!confirm('전환할 환경: "'+name+'"\\n저장하지 않은 셋업 변경은 사라집니다.')) return;
   const r=await jpost('/api/envs/activate',{name:name});
   if(r.error){ alert(r.error); return; }
   location.reload();
@@ -9362,6 +9482,10 @@ RES_HALF = RES // 2
 SPAN_OK_DEG = 30.0                   # 이보다 좁으면 "덜 움직임" 경고
 
 
+class _SkipRestore(Exception):
+    pass
+
+
 class CalibSession:
     """lerobot SOFollower/SOLeader.calibrate() 를 웹용 상태 머신으로 풀어 쓴 것.
 
@@ -9400,6 +9524,10 @@ class CalibSession:
         self.thread = None
         self.saved_path = ""
         self.saved = {}
+        # 저장하려고 계산한 값. write_calibration 은 모터를 차례로 쓰므로 중간에 실패하면 앞 모터는 이미 새 Homing_Offset 입니다 —
+        # 그 뒤로 읽는 위치·범위는 기준이 달라지므로, 한 번 계산하면 범위 기록을 멈추고 다시 저장할 때 이 값을 그대로 씁니다
+        self.pending = None
+        self.committed = False  # 새 캘리브레이션을 보드·파일에 다 쓴 뒤 — 이후 취소가 예전 값으로 되돌리지 않게
 
     @property
     def active(self):
@@ -9471,7 +9599,7 @@ class CalibSession:
                         break
                     pos = self.device.bus.sync_read("Present_Position", normalize=False)
                 self.pos = {k: int(v) for k, v in pos.items()}
-                if self.stage == "ranging":
+                if self.stage == "ranging" and self.pending is None:
                     for k, v in self.pos.items():
                         prev = self.prev_raw.get(k, v)
                         d = v - prev
@@ -9548,22 +9676,26 @@ class CalibSession:
             raise RuntimeError("아직 움직이지 않은 관절: " + ", ".join(block))
         from lerobot.motors import MotorCalibration
         dev = self.device
-        calib = {}
-        for m, motor in dev.bus.motors.items():
-            off, rmin, rmax = self._calib_values(m)
-            if not (0 <= rmin < rmax <= RES - 1):
-                raise RuntimeError(f"{m}: 계산된 범위가 잘못됨 ({rmin}~{rmax}) — 다시 기록하세요")
-            calib[m] = MotorCalibration(id=motor.id, drive_mode=0,
-                                        homing_offset=off, range_min=rmin, range_max=rmax)
+        calib = self.pending
+        if calib is None:
+            calib = {}
+            for m, motor in dev.bus.motors.items():
+                off, rmin, rmax = self._calib_values(m)
+                if not (0 <= rmin < rmax <= RES - 1):
+                    raise RuntimeError(f"{m}: 계산된 범위가 잘못됨 ({rmin}~{rmax}) — 다시 기록하세요")
+                calib[m] = MotorCalibration(id=motor.id, drive_mode=0,
+                                            homing_offset=off, range_min=rmin, range_max=rmax)
+            self.pending = calib            # 여기부터 범위 기록을 멈춥니다 (_loop)
         with self.lock:
             try:
                 with retrying_writes(dev.bus):
                     dev.bus.write_calibration(calib)     # Homing_Offset + Min/Max_Position_Limit 기록
             except Exception as e:
-                raise RuntimeError(f"{e} — 기록한 범위는 그대로이니 저장을 다시 누르세요. 같은 모터에서 계속 나면 "
+                raise RuntimeError(f"{e} — 기록한 범위는 그대로 두었으니 팔을 더 움직이지 말고 저장을 다시 누르세요. 같은 모터에서 계속 나면 "
                                    "그 모터 앞뒤 케이블(데이지체인)·커넥터와 보드 전원을 확인하세요") from e
             dev.calibration = calib
             dev._save_calibration()
+            self.committed = True
         self.saved_path = str(dev.calibration_fpath)
         self.saved = {m: {"homing_offset": c.homing_offset,
                           "range_min": c.range_min, "range_max": c.range_max}
@@ -9576,8 +9708,12 @@ class CalibSession:
             # reset_calibration() 이 모터 EEPROM 을 이미 바꿨으므로 이전 값을 되돌려 놓습니다
             with self.lock:
                 try:
+                    if self.committed or self.device is None:
+                        raise _SkipRestore     # 저장이 방금 끝났습니다 (창을 닫으며 보낸 취소가 저장과 겹친 경우)
                     with retrying_writes(self.device.bus):
                         self.device.bus.write_calibration(self.old_calib)
+                except _SkipRestore:
+                    pass
                 except Exception as e:
                     self.err = f"이전 캘리브레이션 복원 실패: {e}"
         self._close()
@@ -9591,7 +9727,7 @@ class CalibSession:
                 lo, hi = self.lo.get(m), self.hi.get(m)
                 r.update({"min": lo, "max": hi,
                           "span_deg": round((hi - lo) * 360 / (RES - 1), 1) if lo is not None else None})
-                if lo is not None and self.stage == "ranging":
+                if lo is not None and self.stage == "ranging" and self.pending is None:
                     # 저장하면 이 범위가 됩니다 (중심이 2047 로 이동)
                     _, rmin, rmax = self._calib_values(m)
                     r.update({"out_min": rmin, "out_max": rmax})

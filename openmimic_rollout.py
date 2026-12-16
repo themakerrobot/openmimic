@@ -109,6 +109,8 @@ class Monitor:
         def connect(*a, **k):
             mon.set(phase="connecting")
             mon.robot = robot
+            for arm in ([robot.left_arm, robot.right_arm] if hasattr(robot, "left_arm") else [robot]):
+                _prepare_bus(arm)
             r = c(*a, **k)
             try:
                 import openmimic_health
@@ -303,15 +305,54 @@ def main(argv=None):
     return 0
 
 
-def _release(robot):
-    """팔이 아직 연결돼 있으면 disconnect(토크 해제 + 포트 닫기). 실패해도 예외를 내지 않습니다."""
-    if robot is None or not getattr(robot, "is_connected", False):
-        return
+def _prepare_bus(arm):
+    """lerobot connect() 앞에 OpenMimic 제어·수집과 같은 순서를 한 번 거칩니다 (DEVELOPMENT.md '연결·토크 순서').
+    lerobot 은 configure() 끝에서 토크를 켜는데, 그때 RAM 에 남은 예전 Goal_Position 으로 팔이 튑니다
+    (max_relative_target 은 send_action 에만 걸려 이 움직임을 막지 못합니다). 또 보드 캘리브레이션이 파일과 다르면
+    OMX 는 공장값으로 다시 캘리브레이션해 파일을 덮어씁니다. 그래서 토크를 끈 채 파일 캘리브레이션을 쓰고
+    Goal_Position=현재 위치로 맞춘 뒤 포트를 닫습니다 — 이어지는 lerobot connect 는 캘리브레이션이 맞아 그대로 지나갑니다."""
+    bus = arm.bus
     try:
-        robot.disconnect()
-        say("[openmimic] 팔 토크를 풀고 연결을 닫았습니다")
-    except Exception as e:      # noqa: BLE001
-        say(f"[openmimic] 팔 연결 해제 실패 — 전원을 내려 토크를 푸세요: {e}")
+        bus.connect()
+        bus.disable_torque(num_retry=3)
+        if arm.calibration and not bus.is_calibrated:
+            bus.write_calibration(arm.calibration)
+            say(f"[openmimic] {getattr(arm, 'id', '') or '팔'}: 캘리브레이션 파일 값을 모터에 썼습니다")
+        pos = bus.sync_read("Present_Position", normalize=False, num_retry=3)
+        bus.sync_write("Goal_Position", pos, normalize=False)
+    except Exception as e:
+        raise RuntimeError(f"팔 연결 준비 실패 ({getattr(arm, 'id', '') or bus.port}): {e}") from e
+    finally:
+        if bus.is_connected:
+            bus.disconnect(disable_torque=False)
+
+
+def _release(robot):
+    """열려 있는 모터 버스마다 토크 해제 + 포트 닫기, 카메라 닫기. 실패해도 예외를 내지 않습니다.
+    robot.disconnect() 에 맡기지 않습니다 — 양팔은 is_connected 가 '두 팔 모두 연결' 이라, 한쪽 연결이 실패하면
+    이미 configure(토크 ON)까지 끝난 다른 팔을 그냥 두고, lerobot 의 disconnect 는 그 상태에서 예외를 냅니다.
+    한팔도 카메라 하나가 안 열리면 is_connected 가 False 라 버스가 열린 채 남습니다."""
+    if robot is None:
+        return
+    arms = [robot.left_arm, robot.right_arm] if hasattr(robot, "left_arm") else [robot]
+    ok = True
+    for arm in arms:
+        bus = getattr(arm, "bus", None)
+        try:
+            if bus is not None and bus.is_connected:
+                bus.disconnect(getattr(arm.config, "disable_torque_on_disconnect", True))
+                say(f"[openmimic] {getattr(arm, 'id', '') or '팔'} 토크를 풀고 연결을 닫았습니다")
+        except Exception as e:      # noqa: BLE001
+            ok = False
+            say(f"[openmimic] 팔 연결 해제 실패 — 전원을 내려 토크를 푸세요: {e}")
+        for cam in (getattr(arm, "cameras", None) or {}).values():
+            try:
+                if cam.is_connected:
+                    cam.disconnect()
+            except Exception:      # noqa: BLE001
+                pass
+    if not ok:
+        say("[openmimic] 일부 팔의 토크를 풀지 못했습니다")
 
 
 def _answer_calibration_prompt():

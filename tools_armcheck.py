@@ -456,7 +456,7 @@ def main(argv=None):
         io = BusIO(port)
     except Exception as e:
         print(f"포트를 열 수 없습니다: {port}\n  {type(e).__name__}: {e}\n"
-              "  OpenMimic 의 Control / Collect / Setup 포트 감시가 잡고 있으면 먼저 끄세요.", file=sys.stderr)
+              "  OpenMimic 의 제어 · 수집 · 셋업(포트 감시) 화면이 잡고 있으면 먼저 끄세요.", file=sys.stderr)
         return 3
     try:
         if not a.json:

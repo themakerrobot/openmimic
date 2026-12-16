@@ -135,8 +135,22 @@ def push_dataset(root, repo, private=True):
     say(f"[hub] 데이터셋 올리기: {root} → {repo} ({'비공개' if private else '공개'})")
     ds = LeRobotDataset(repo, root=root)
     ds.push_to_hub(private=private, tags=["lerobot", OPENMIMIC_TAG])
+    _drop_stale(root, repo)
     say(f"[hub] 완료: https://huggingface.co/datasets/{repo}")
     return repo
+
+
+def _drop_stale(root, repo):
+    """push_to_hub 는 올리기만 하고 지우지 않습니다. 같은 이름으로 다시 수집했거나 에피소드를 지워 파일이 줄었으면
+    예전 data/·meta/·videos/ 파일이 저장소에 남고, lerobot 은 그 폴더의 파일을 전부 읽으므로 섞입니다 — 이 기기에 없는 것은 지웁니다."""
+    from huggingface_hub import CommitOperationDelete, HfApi
+    api = HfApi()
+    stale = [f for f in api.list_repo_files(repo, repo_type="dataset")
+             if f.startswith(("data/", "meta/", "videos/")) and not (root / f).is_file()]
+    if stale:
+        say(f"[hub] 이 기기에 없는 예전 파일 {len(stale)}개를 저장소에서 지웁니다")
+        api.create_commit(repo, repo_type="dataset", operations=[CommitOperationDelete(path_in_repo=f) for f in stale],
+                          commit_message="OpenMimic: 로컬에 없는 예전 데이터 파일 정리")
 
 
 def pull_dataset(repo, dest, name=None):

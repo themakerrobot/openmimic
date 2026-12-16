@@ -75,7 +75,8 @@ def run_dir(ds, variant, seed):
 def parse_train_log(text):
     """lerobot 학습 로그에서 (마지막 loss, 뒤쪽 20% 평균 loss, 평균 step/s)."""
     losses, upd = [], []
-    for m in re.finditer(r"step:(\d+) .*?loss:([\d.]+) .*?updt_s:([\d.]+)", text):
+    # step 은 1000 부터 "1K" 처럼 찍히므로 숫자만 받으면 그 뒤 로그를 모두 놓칩니다
+    for m in re.finditer(r"step:(\S+) .*?loss:([\d.]+) .*?updt_s:([\d.]+)", text):
         losses.append(float(m.group(2)))
         upd.append(float(m.group(3)))
     if not losses:
@@ -95,7 +96,9 @@ from lerobot.datasets.lerobot_dataset import LeRobotDataset
 ck, root, repo, n = Path(sys.argv[1]), sys.argv[2], sys.argv[3], int(sys.argv[4])
 cfg = PreTrainedConfig.from_pretrained(ck)
 cfg.pretrained_backbone_weights = None
-if getattr(cfg, "dinov2_pretrained_path", None): cfg.dinov2_pretrained_path = None
+if getattr(cfg, "dinov2_pretrained_path", None):
+    import lerobot_policy_act2.modeling_act2 as act2_model
+    act2_model.DINOV2_LOCAL_ONLY = True   # 경로는 그대로 — 비우면 다른 구조(image_size)로 만들어져 체크포인트를 못 읽습니다
 dev = "cuda" if torch.cuda.is_available() else ("xpu" if hasattr(torch, "xpu") and torch.xpu.is_available() else "cpu")
 cfg.device = dev
 pol = get_policy_class(cfg.type).from_pretrained(ck, config=cfg).to(dev).eval()

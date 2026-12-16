@@ -113,7 +113,7 @@ Diffusion·SmolVLA 패키지까지 설치합니다. 기기 종류는 자동으�
 - 시스템에 하는 일: apt 기본 도구 몇 개(git, curl, build-essential, pkg-config, libgl1, libglib2.0, v4l-utils),
   시리얼 보드 udev 권한 규칙, 설치한 계정을 `dialout`·`video`(Intel 은 `render`) 그룹에 추가 — **재로그인 후** 반영.
 - NPU·GPU 드라이버는 설치하지 않고 점검·안내만 합니다.
-- 지우기: 자동 시작을 켰다면 먼저 `./openmimic.sh autostart off`, 그다음 `rm -rf ~/project/openmimic ~/miniforge3` (다른 conda 를 이미 쓰고 있었다면 `~/miniforge3` 가 이 스크립트가 만든 것인지 확인 후)
+- 지우기: 데이터셋·캘리브레이션(`data/`)과 학습한 모델(`outputs/`)이 레포 폴더 안에 있으니 **먼저 따로 복사해 두세요**. 자동 시작을 켰다면 `./openmimic.sh autostart off`, 그다음 `rm -rf ~/project/openmimic ~/miniforge3` (다른 conda 를 이미 쓰고 있었다면 `~/miniforge3` 가 이 스크립트가 만든 것인지 확인 후)
 
 ## Windows 10 / 11 — `install.ps1`
 
@@ -164,7 +164,7 @@ OpenMimic.bat                  # 탐색기에서 더블클릭 = 이 창에서 �
 - **업데이트**: 보통은 `OpenMimic.bat update` 만 하면 됩니다. 새로 필요한 패키지가 생긴 업데이트라면 OpenMimic 을 끄고
   `powershell -ExecutionPolicy Bypass -File .\install.ps1` 을 한 번 더 돌립니다 — 있는 conda 환경은 그대로 두고 패키지만 맞춥니다
   (Intel GPU 학습용 XPU 판이면 그 창에서 먼저 `$env:OPENMIMIC_TORCH='xpu'`. cmd 에서는 `set OPENMIMIC_TORCH=xpu`).
-- **지우기**: 자동 시작을 켰다면 먼저 `.\openmimic.ps1 autostart off`, 그다음 레포 폴더를 지웁니다. Miniforge 는 설정 → 앱 → 설치된 앱에
+- **지우기**: 데이터셋·캘리브레이션(`data\`)과 학습한 모델(`outputs\`)이 레포 폴더 안에 있으니 **먼저 따로 복사해 두세요**. 자동 시작을 켰다면 `.\openmimic.ps1 autostart off`, 그다음 레포 폴더를 지웁니다. Miniforge 는 설정 → 앱 → 설치된 앱에
   Miniforge3 가 있으면 거기서 제거하고, 없으면 `%USERPROFILE%\miniforge3` 폴더를 지웁니다 (다른 conda 를 이미 쓰고 있었다면 이 스크립트가 만든 것인지 확인 후).
 
 ### Windows 에서 포트·카메라
@@ -225,7 +225,9 @@ pip install --no-deps -e plugins/lerobot_robot_bi_omx -e plugins/lerobot_teleope
 # 학습에서 ACT2 를 쓰려면 한 번만 (새 설치 스크립트는 같이 설치합니다)
 pip install --no-deps -e plugins/lerobot_policy_act2
 # 학습에서 Diffusion / SmolVLA 를 처음 쓸 때 한 번만 (화면의 '필요한 패키지 설치' 버튼으로도 됩니다)
-(cd lerobot-src && pip install -e ".[diffusion,smolvla]")
+# (torch 를 고정해 둬야 Thor·XPU 의 전용 torch 휠이 PyPI 판으로 바뀌지 않습니다)
+python -c "import torch,torchvision;print(f'torch=={torch.__version__}\ntorchvision=={torchvision.__version__}')" > /tmp/torch-pin.txt
+(cd lerobot-src && pip install -c /tmp/torch-pin.txt -e ".[diffusion,smolvla]")
 # Intel 기기에서 OpenVINO 를 처음 쓸 때 한 번만
 pip install "openvino>=2025.4" "nncf>=2.19"
 ```
@@ -274,6 +276,16 @@ OPENMIMIC_AUTH=on        ./openmimic.sh start    # openmimic_token.txt 에 자�
 
 인증과 별개로, 다른 웹사이트가 브라우저를 통해 몰래 보내는 요청은 받지 않습니다.
 
+인증이 꺼져 있을 때는 IP 주소·`localhost`·점 없는 PC 이름·`.local` 같은 사설 이름으로 들어온 접속만 받습니다 (외부 도메인을 이 PC 로 다시 푸는
+DNS 리바인딩 차단). 공개 도메인 이름으로 접속해야 하면 그 이름을 허용하거나 인증을 켭니다.
+
+```bash
+OPENMIMIC_ALLOWED_HOSTS=robot.example.com ./openmimic.sh start    # 쉼표로 여러 개
+```
+
+자동 시작(서비스)에는 환경 변수가 넘어가지 않으므로, 계속 쓸 이름은 레포 폴더(또는 `OPENMIMIC_HOME`)의 `openmimic_allowed_hosts.txt` 에
+한 줄에 하나씩 적어 둡니다.
+
 ## 터미널 도구
 
 ### 팔 불량 점검
@@ -294,7 +306,7 @@ python tools_armcheck.py --port COM5 --role follower                         # W
 
 ### 정책별 학습 속도·메모리
 
-이 기기(NVIDIA GPU · Intel GPU(XPU) · CPU)에서 정책마다 학습 step 시간과 메모리를 잽니다. 데이터셋은 필요 없고, 다른 학습·실행이 없을 때 돌립니다.
+이 기기(Intel GPU(XPU) · NVIDIA GPU · CPU)에서 정책마다 학습 step 시간과 메모리를 잽니다. 데이터셋은 필요 없고, 다른 학습·실행이 없을 때 돌립니다.
 
 ```bash
 python tools_policybench.py                                   # 한팔: 카메라 2대 640×480 · 관절 6 · 배치 8

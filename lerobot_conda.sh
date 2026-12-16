@@ -68,7 +68,8 @@ case "${PLATFORM}" in
       "https://pypi.jetson-ai-lab.io/sbsa/cu129"
       "https://pypi.jetson-ai-lab.dev/sbsa/cu130"
     )
-    TORCH_PKGS="torch torchvision torchaudio"
+    # lerobot e40b58a 가 torch<2.12 / torchvision<0.27 을 요구합니다 (cuda·intel 과 같은 범위)
+    TORCH_PKGS="torch<2.12 torchvision<0.27 torchaudio<2.12"
     ;;
   cuda)
     MINIFORGE="Miniforge3-Linux-x86_64.sh"
@@ -108,7 +109,7 @@ log "시작. arch=${ARCH} platform=${PLATFORM} 작업경로=${WORKDIR}"
 
 # ------------------------------------------------------------- 0. 시스템 의존성
 log "0. 시스템 패키지 (최소한만 — 파이썬 패키지는 전부 conda 환경 안에 설치)"
-sudo apt-get update -qq
+sudo apt-get update -qq || warn "apt-get update 실패 (다른 저장소 문제일 수 있음) — 있는 목록으로 계속합니다"
 # 하나씩 설치합니다 — 우분투 버전마다 이름이 바뀐 패키지(24.04+ 의 *t64 등)가 있어 한 개 실패로 전체가 멈추지 않게.
 #   git·curl         : 소스 받기
 #   build-essential·pkg-config : 휠이 없는 파이썬 패키지(evdev 등) 빌드용 컴파일러
@@ -125,7 +126,7 @@ apt_one() {   # apt_one 이름 [대체이름…] — 앞에서부터 처음 설�
 for p in git curl build-essential pkg-config libgl1 v4l-utils; do apt_one "${p}"; done
 apt_one libglib2.0-0t64 libglib2.0-0
 
-# 시리얼(모터 보드)·카메라 권한. udev 심볼릭 링크는 만들지 않습니다 — 포트는 웹 Setup 탭에서 지정합니다.
+# 시리얼(모터 보드)·카메라 권한. udev 심볼릭 링크는 만들지 않습니다 — 포트는 웹 셋업 화면에서 지정합니다.
 sudo usermod -aG dialout,video "${USER}" || true
 sudo tee /etc/udev/rules.d/99-so101.rules >/dev/null <<'RULES'
 # USB-serial 보드 권한 (WCH CH34x / Silicon Labs CP210x / FTDI). 어느 칩인지는 lsusb 로 확인.

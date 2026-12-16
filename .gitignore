@@ -22,6 +22,7 @@ openmimic_power.json
 openmimic_trials.json
 openmimic_pip_constraint.txt
 openmimic_token.txt
+openmimic_allowed_hosts.txt
 *.log
 *.pid
 

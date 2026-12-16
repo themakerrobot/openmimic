@@ -81,7 +81,8 @@ function Test-Web {
         Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$Port/jobs" -TimeoutSec 2 | Out-Null
         return $true
     } catch {
-        return $false
+        # 인증을 켜면 /jobs 가 401 — 응답이 왔다는 것은 서버가 떠 있다는 뜻입니다
+        return [bool]$_.Exception.Response
     }
 }
 
@@ -90,7 +91,8 @@ function Test-Web {
 # 창을 닫으면 Windows 가 이 창에 붙은 프로세스를 모두 끄므로 진행 중인 작업도 같이 꺼집니다.
 function Start-Foreground {
     $p = Get-RunningPid
-    if ($p) { Write-Host "이미 켜져 있습니다 (pid $p) — 이 창에서 켜려면 먼저 .\openmimic.ps1 stop"; Show-Urls; return }
+    # exit 2: OpenMimic.bat 이 창을 바로 닫지 않고 멈춰 주소를 보여 줍니다
+    if ($p) { Write-Host "이미 켜져 있습니다 (pid $p) — 이 창에서 켜려면 먼저 .\openmimic.ps1 stop"; Show-Urls; exit 2 }
     Use-Env
     $py = Join-Path $env:CONDA_PREFIX 'python.exe'
     try { $Host.UI.RawUI.WindowTitle = 'OpenMimic — Ctrl+C 로 끄기' } catch { }

@@ -215,7 +215,9 @@ CLI 처럼 "중앙에 놓고 Enter" 로 잡은 자세가 실제 중앙에서 벗
 3. 저장 때 `homing_offset = 중심 − 2047`, `range = 2047 ± span/2` (오프셋이 −2048 이면 2047 로 바꾸고 범위를 +1 — 부호-크기 11비트 한계)
 
 - `wrist_roll` 은 범위를 재지 않고 0~4095. 저장하는 순간의 자세가 0° — 리더·팔로워를 같은 방향으로 두고 저장
-- 취소하면 바뀐 EEPROM 을 이전 값으로 되돌립니다
+- 취소하면 바뀐 EEPROM 을 이전 값으로 되돌립니다. 저장이 끝난 뒤(`committed`) 들어온 취소(창을 닫으며 보낸 신호 등)는 되돌리지 않습니다
+- 저장은 처음 계산한 값(`pending`)을 고정하고 범위 기록을 멈춥니다. `write_calibration` 은 모터를 차례로 써서 중간에 실패하면 앞 모터는 이미
+  새 `Homing_Offset` 이라, 그 뒤 위치로 다시 계산하면 `wrist_roll` 0° 같은 값이 틀어집니다. 다시 누르면 같은 값을 씁니다
 - 캘리브레이션 레지스터 쓰기(`reset_calibration` · `write_calibration` · `calibrate`)는 `retrying_writes` 안에서 레지스터마다 3번 더 시도합니다.
   lerobot `bus.write` 기본은 다시 시도가 없어(`num_retry=0`), EEPROM 쓰기 직후 상태 패킷 하나가 늦으면
   (`There is no status packet`, Windows USB 지연에서 더 잦음) 저장 전체가 멈췄습니다. 같은 값을 다시 쓰는 것이라 안전합니다.
@@ -246,6 +248,13 @@ CLI 처럼 "중앙에 놓고 Enter" 로 잡은 자세가 실제 중앙에서 벗
 
 lerobot `bus.connect()` 는 모터 확인 실패 때 포트를 연 채로 예외를 내서, 실패하면 `close_arm()` 이 포트·카메라를 닫습니다.
 
+**롤아웃도 같은 순서.** 롤아웃은 lerobot `robot.connect()` 를 그대로 쓰므로, 감싼 `connect` 가 먼저 팔마다 `_prepare_bus()` 로
+포트를 열어 토크 끄기 → (파일과 다르면) `write_calibration` → `Goal_Position = Present_Position` 을 하고 포트를 닫습니다(토크는 꺼진 채).
+이어지는 lerobot `connect()` 는 캘리브레이션이 맞으니 `calibrate()` 를 건너뛰고(OMX 가 공장값으로 덮어쓰지 않음), `configure()` 가 토크를 켜도
+목표가 현재 위치라 튀지 않습니다 — 이 움직임은 `send_action` 을 거치지 않아 `max_relative_target` 이 막지 못합니다.
+롤아웃이 끝나거나 준비 중 실패하면 `_release()` 가 **버스마다** 토크를 풀고 닫습니다. 양팔 lerobot 로봇의 `is_connected` 는 '두 팔 모두' 라
+한쪽 연결이 실패하면 `disconnect()` 가 예외를 내고, 이미 토크가 켜진 다른 팔이 남기 때문입니다.
+
 **토크 해제는 모터마다 끝까지.** lerobot `bus.write` 는 에러 비트(과부하 등)만 있어도 예외를 내서, `disable_torque()` 는
 멈춘 모터 하나에서 끝나고 나머지(양팔이면 다른 팔 전체)에 토크가 남습니다. E-STOP·해제·토크 끄기는 모터마다 따로 쓰고
 통신 성공만 봅니다. E-STOP 은 팔로워부터 끕니다.
@@ -254,7 +263,9 @@ lerobot `bus.connect()` 는 모터 확인 실패 때 포트를 연 채로 예외
 `estop` 은 받는 즉시 처리합니다 — 세대 번호(`stop["n"]`)를 올려 아직 시작하지 않은 토크 켜기·팔로우 켜기를 무효로 하고(`set_torque(on, allow=)` 가
 락 안에서 다시 확인), 모든 팔의 팔로우를 끈 뒤 팔마다 스레드 하나씩 동시에 토크를 끕니다(`_torque_off_parallel`, 응답 없는 팔이 다른 팔을 붙잡지 않게).
 토크를 끄면 팔로우도 같이 꺼집니다. 탭을 닫거나 연결이 끊기면 세대 번호 → 팔로우 끄기 → 팔 루프 정지 → 팔 연결 해제 → 명령 풀 정리 →
-리더 해제 → 카메라 닫기 순으로 정리합니다(카메라가 마지막 — 팔부터 놓음).
+리더 해제 → 카메라 닫기 순으로 정리합니다(카메라가 마지막 — 팔부터 놓음). 세대 번호·명령 풀은 팔을 연결하기 전에 만들어 두어,
+연결 도중 실패하거나 탭을 닫아도 같은 정리를 끝까지 합니다. 서보 감시가 멈춘 동안(`health_stop`)은 팔로우 켜기를 거부합니다.
+제어 탭 카메라가 열리다 실패하면(설정·워밍업 실패) lerobot 이 이미 띄운 읽기 스레드를 `disconnect()` 로 닫습니다 — 안 닫으면 다음 수집이 그 카메라를 못 엽니다.
 
 **OMX 리더 연결 순서**: `bus.connect()` → 토크 끄기 → 보드 값 스냅샷 → (파일과 다르면) `write_calibration` → `configure()`.
 Dynamixel 은 토크가 켜진 채로 EEPROM(`Homing_Offset` 등)에 쓰면 거부되므로 쓰기 전에 끕니다. 캘리브레이션 세션은 연결 직후 보드 값을
@@ -384,16 +395,23 @@ worker ↔ 웹은 파일로 통신합니다 (`/dev/shm/openmimic/<jid>/`): `stat
 
 - 인증 기본 꺼짐 (`OPENMIMIC_TOKEN` / `OPENMIMIC_AUTH=on` 으로 켬)
 - 다른 사이트에서 온 POST·WebSocket 은 403 (`Sec-Fetch-Site: cross-site` 또는 `Origin` 호스트 불일치) — CSRF 방지
+- 인증이 꺼져 있으면 `Host` 이름도 봅니다(`host_ok`) — IP 주소·`localhost`·점 없는 PC 이름·사설 접미사(`.local` `.lan` `.home.arpa` `.internal` 등)·
+  이 PC 의 hostname·`OPENMIMIC_ALLOWED_HOSTS` 만 받습니다. 외부 페이지가 자기 공개 도메인을 이 PC IP 로 다시 풀어(DNS 리바인딩) Origin·Host 를
+  둘 다 맞추는 경우를 막습니다. 인증이 켜져 있으면 토큰 쿠키가 그 도메인으로 가지 않으므로 보지 않습니다
+- 본문의 문자열 값은 `bstr()` 로 읽어 숫자·배열이 오면 400 (500 이 아님)
 - 팔·GPU 를 잡는 시작 요청(`/api/record`, `/api/calib/start` …)은 한 번에 하나씩 처리 (두 번 누름 경쟁 방지)
 - record/rollout/train/Control/Setup 세션은 서로 배타 (학습 + Control 은 동시 허용)
 - 데이터셋 사용 중 판정은 작업 spec·CLI 인자를 정확히 비교 (녹화 중 삭제 방지)
 - JSON 파일은 임시 파일 + `os.replace` 로 원자적으로 씀
 - 작업 PID 재사용 방지 (`/proc/<pid>/stat` starttime 비교)
+- 작업 json 캐시는 (mtime, 크기, inode) 로 판정 — 시작할 때 몇 ms 안에 세 번 쓰므로 mtime 틱이 굵은 파일시스템(NTFS 등)에서
+  mtime 만 보면 pid 없는 내용이 캐시에 남아 실행 중인 작업이 바쁨 판정에서 빠집니다
 - 시작 요청 묶음(`_START_PATHS`·`_START_PREFIXES`)에 이어서 학습·체크포인트 삭제·데이터셋 삭제·이름 바꾸기도 넣어, 확인과 시작 사이에 다른 작업이 끼지 않게
 - 요청 본문은 `jbody()` 로 읽습니다 — JSON 이 아니거나 객체가 아니면 400. `HTTPException` 도 화면이 읽는 `{"error": …}` 형식으로 돌려줌
 - 작업 id 는 `O_CREAT|O_EXCL` 로 만들어 같은 초에 두 작업이 같은 id 를 갖지 않음. 프로세스를 못 띄우면 만든 json·log 를 지움
 - 에피소드 삭제(제자리 편집)는 원본을 `<이름>_old` 로 옮기고 dsmeta 에 `backup_of` 를 남깁니다. 남의 것으로 표시된(또는 표시 없는) `<이름>_old` 가
-  이미 있으면 덮어쓰지 않고 거부
+  이미 있으면 덮어쓰지 않고 거부. lerobot 은 원본을 `_old` 로 옮긴 **뒤에** 번호를 검사하므로, 없는 번호가 표시돼 있거나 전부 지우려 하면
+  시작 전에 거부합니다(그대로 두면 작업이 실패하고 데이터셋이 `_old` 로만 남음)
 - 토큰 비교는 바이트로(`secrets.compare_digest` 가 비 ASCII 문자열에서 예외를 내지 않게). `openmimic_token.txt` 가 있으면 환경 변수 없이도 인증이 켜짐
 - 카메라 스캔(`/api/setup/cameras`)은 제어 탭이 카메라를 잡고 있어도 거부 — 열려 있는 카메라를 스캔이 또 열지 않게 (수집·실행 중 거부와 같은 규칙)
 
@@ -447,7 +465,7 @@ OpenMimic 쪽
   - `SyncInferenceEngine.get_action` → 틱별 시간. 최근 5 초 중앙값 = 보통 틱(큐에서 꺼내기), 최대 = 청크 계산
   - `RolloutStrategy._teardown_hardware` → "시작 자세로 복귀 중" 단계, 끝나면(예외로 끝나도) 로봇이 아직 연결돼 있으면 `disconnect()`(토크 해제)
   - `lerobot.rollout.build_rollout_context` → `shutdown_event` 를 잡아 두고(서보 감시 정지용), 만드는 도중 예외(정책 입력 불일치 등)면
-    이미 연결된 로봇을 `disconnect()` — lerobot 은 이 경우 teardown 을 부르지 않아 토크가 켜진 채 남습니다
+    이미 연결된 팔을 버스마다 해제 — lerobot 은 이 경우 teardown 을 부르지 않아 토크가 켜진 채 남습니다
 - 별도 스레드가 10 fps 로 `status.json`·`cam_*.jpg` 를 원자적으로 씁니다 (수집 worker 와 같은 규칙, 제어 루프에 인코딩 비용 없음).
   웹은 `/api/rollout/status/<jid>`, `/api/runstream/<jid>/<cam>`(MJPEG) 로 읽습니다.
 - ACT·Diffusion 체크포인트면 `--policy.pretrained_backbone_weights=null` 을 붙입니다. 모델을 만들 때 torchvision 이
@@ -468,11 +486,13 @@ OpenMimic 쪽
   - 모델: `config.json + model.safetensors` 폴더를 찾아 배치, 이름이 겹치면 `_2`. 묶음 안의 OpenVINO 변환본은 가중치 크기가 같을 때만
     지문을 새로 찍어 "다시 변환 필요" 로 보이지 않게 함. 데이터셋: `meta/info.json` 이 있는 최상위 폴더
   - 열린 프로젝트가 있으면 그 프로젝트에 넣음
-  - zip 안 경로의 `\` 는 `/` 로 바꿔 검사하고 직접 풉니다 (Windows PowerShell 5.1 의 `Compress-Archive` 가 `\` 구분자로 씀). 드라이브 문자(`C:`)도 거부
+  - zip 안 경로의 `\` 는 `/` 로 바꿔 검사하고 직접 풉니다 (Windows PowerShell 5.1 의 `Compress-Archive` 가 `\` 구분자로 씀). 경로 어느 칸이든 `:` 가 있으면 거부
+    (`ds/D:/x` 를 이어 붙이면 Windows 에서 D 드라이브로 빠짐)하고, 풀 위치가 가져오기 폴더 안인지 한 번 더 확인합니다. 잘린 tar.gz·깨진 zip 은 400 으로 알리고
+    화면도 HTTP 오류를 실패로 표시합니다
 - **이어서 학습** `POST /api/train/resume {run, steps}` — `lerobot_train --config_path=<run>/checkpoints/last/pretrained_model/train_config.json
   --resume=true --steps=<목표> --output_dir=<run>`. `last/training_state` 가 있어야 합니다(가져온 모델은 없음).
-  설정의 `dataset.repo_id`(`local/<이름>`)로 이 기기의 데이터셋을 찾아, 없거나 다른 작업이 쓰는 중이면 거부하고, 저장된 `dataset.root` 가 지금 경로와 다르면
-  (설치 폴더를 옮김·다른 기기에서 가져옴) `--dataset.root` 를 덧붙입니다. HF Jobs 는 ACT2 플러그인이 파드에 없어 ACT2 학습을 거부합니다.
+  설정의 `dataset.repo_id`(`local/<이름>`)로 이 기기의 데이터셋을 찾아, 없거나 다른 작업이 쓰는 중이면 거부하고, 늘 `--dataset.root=<이 기기 경로>` 를 덧붙입니다
+  (설치 폴더를 옮김·다른 기기에서 가져옴 대비, 그리고 이 인자로 학습 중 그 데이터셋의 삭제·복구를 막음). HF Jobs 는 ACT2 플러그인이 파드에 없어 ACT2 학습을 거부합니다.
 - **정책** `TRAIN_POLICIES` 표: ACT(`--policy.type=act`), Diffusion(`--policy.type=diffusion`, `diffusers` 필요),
   SmolVLA(`--policy.path=lerobot/smolvla_base`, `transformers`·`num2words` 필요). 시작 전에 `importlib.util.find_spec` 으로 패키지를
   확인해 lerobot 이 수십 초 뒤 ImportError 로 죽기 전에 설치 명령을 알려 줍니다. ACT2(`--policy.type=act2`)는 이 레포의 플러그인이라
@@ -494,6 +514,8 @@ X-VLA·MolmoAct2·pi0 계열·GR00T 등 CUDA 전용 대형 모델은 Intel PC �
   23 s(DDPM 100회) → 2.4 s 로 줄었습니다.
 - **ACT2**: 선택지 `aug` → `aug_shift=0.06 aug_color=0.2 state_dropout=0.1`, `interp` → `n_action_steps=30 interp_steps=10`,
   `dino` → `vision_backbone=dinov2_small image_size=224`(`transformers` 필요), `flow` → `action_head=flow use_vae=false flow_steps=5`.
+  DINOv2 를 허브 가중치에서 시작하면 백본 구조가 허브 설정(`image_size=518`, 위치 임베딩 1+37×37)을 따릅니다. 가중치를 못 받는 경우(오프라인)의
+  빈 백본도 같은 구조로 만들어야 체크포인트가 읽힙니다. OpenVINO 변환·벤치마크는 경로를 비우지 않고 `DINOV2_LOCAL_ONLY` 로 내려받기만 막습니다.
   아무것도 안 켜면 ACT 와 같은 모델이라 같은 데이터·step 으로 나란히 비교할 수 있습니다.
 - **ImageNet 백본**: ACT·Diffusion 은 학습 시작 때 torchvision ResNet18 가중치를 `download.pytorch.org` 에서 받습니다.
   `nobb` 선택지는 `--policy.pretrained_backbone_weights=null`. 캐시(`$TORCH_HOME/hub/checkpoints/resnet18-f37072fd.pth`)가 없거나 40 MB 이하(빈·잘린 파일 — 그대로 두면 학습이 `EOFError` 로 죽음)면 경고.
@@ -508,8 +530,10 @@ X-VLA·MolmoAct2·pi0 계열·GR00T 등 CUDA 전용 대형 모델은 Intel PC �
 ### 롤아웃 카메라 연결 (`rollout_rename_map`)
 
 1. 체크포인트 `train_config.json` 에 `rename_map` 이 있고 그 카메라가 지금 셋업에 있으면 그대로 `--rename_map` 으로 넘깁니다.
-2. 아니면 정책 카메라(`image_keys` 또는 VISUAL 입력)가 셋업에 없을 때 `cam_order` 순(전경 → 손목)으로 연결합니다 — 허브에서 받은,
-   카메라 이름이 다른 모델을 쓰는 경우. 카메라 수가 모자라면 연결하지 않고 오류.
+2. 아니면 정책 카메라(`image_keys` 또는 VISUAL 입력)가 셋업에 없을 때, 이름이 같은 카메라는 그대로 두고 남은 것끼리 **양쪽 모두**
+   `cam_order` 순(전경 → 손목)으로 연결합니다 — 허브에서 받은, 카메라 이름이 다른 모델을 쓰는 경우. 카메라 수가 모자라면 연결하지 않고 오류.
+3. SmolVLA 는 `smolvla_base` 의 입력 칸(`camera1~3`, 관절 6개)을 그대로 물려받습니다. 비어 있는 카메라 칸은 건너뛰고 관절은 `max_state_dim` 까지
+   0 으로 채우므로, `policy_fit` 은 카메라가 하나라도 연결되면 빈 칸을 경고로만 두고 관절 수는 `output_features.action` 으로 대조합니다.
 
 `policy_fit` 은 이 연결로 카메라를 대조하고, 스스로 resize 하는 정책(`RESIZING_POLICIES`)은 해상도 경고를 건너뜁니다.
 허브에서 받은 CUDA 용 모델(`GPU_POLICIES`)·디노이징 많은 Diffusion 을 GPU 없는 기기에서 고르면 경고합니다.
@@ -535,6 +559,8 @@ X-VLA·MolmoAct2·pi0 계열·GR00T 등 CUDA 전용 대형 모델은 Intel PC �
 - **모델 받기**: repo 파일 목록에서 `checkpoints/<step>/pretrained_model/config.json` 을 찾아 마지막(또는 지정) step 만
   `snapshot_download(allow_patterns=...)`, 없으면 루트의 `config.json + model.safetensors` 를 step `hub` 로. `outputs/<repo이름>/checkpoints/<step>/`
   에 놓고 `openmimic_import.json` 에 출처 기록.
+- **데이터셋 올리기**: lerobot `push_to_hub` 는 올리기만 하므로, 올린 뒤 저장소의 `data/`·`meta/`·`videos/` 중 이 기기에 없는 파일을 지웁니다
+  (`_drop_stale`). 같은 이름으로 다시 수집했거나 에피소드를 지워 파일이 줄었을 때 예전 파일이 섞여 클라우드 학습이 엉뚱한 데이터를 읽지 않게.
 - **데이터셋 받기**: `LeRobotDataset(repo_id, root=임시)` 로 받아(코드베이스 버전 태그 기준) 끝나면 `DATA_ROOT/<이름>` 으로 옮깁니다.
   실패하면 임시 폴더를 지웁니다.
 - 실패 로그 끝에 원인 한 줄(네트워크면 `huggingface.co`·`*.xethub.hf.co` 접속 확인, 권한이면 토큰).
@@ -603,7 +629,7 @@ X-VLA·MolmoAct2·pi0 계열·GR00T 등 CUDA 전용 대형 모델은 Intel PC �
 - **어떻게**: 사전 키를 묶은 정규식 하나로 한 번에 치환합니다. 정규식은 키를 글자 트리(trie)로 접어 만들어 긴 키가 먼저 맞고
   (길이 내림차순 OR 과 결과가 같음), 후보를 훨씬 빨리 거릅니다. 키는 소스 문자열 리터럴(주석·docstring 제외)을
   따옴표·태그·`{}`·이스케이프·`+=;|` 경계로 잘라 만든 조각이라, 화면 문자열은 조각 단위로 정확히 맞습니다. 사전 파일이 바뀌면
-  (mtime, 2 초마다 확인) 다시 읽습니다. 같은 응답 본문은 LRU 캐시(4096개)에서 꺼내고, 4 KB 이상 본문은 스레드에서 바꿔
+  (mtime, 2 초마다 확인) 다시 읽습니다. 같은 응답 본문은 LRU 캐시(4096개, 16 KB 이하 조각만 — 작업 로그처럼 매번 다른 긴 페이지는 담지 않음)에서 꺼내고, 4 KB 이상 본문은 스레드에서 바꿔
   이벤트 루프(Control WebSocket 등)를 막지 않습니다.
 - **문법 안전**: 사전 값에는 따옴표(`'` `"` `` ` ``)·역슬래시·`<` `>` `{` `}`·줄바꿈을 넣지 않습니다 — JS 문자열·JSON·HTML 속성 안에서 치환해도 문법이 깨지지
   않습니다. `\n` 이스케이프 뒤의 조각은 키가 `n삭제할까요` 처럼 `n` 으로 시작하므로 값도 `n` 으로 시작해야 합니다.
@@ -615,6 +641,7 @@ X-VLA·MolmoAct2·pi0 계열·GR00T 등 CUDA 전용 대형 모델은 Intel PC �
 - **짧은 낱말**: 탭 이름·작업 상태·페이지 제목·표 머리·입력칸 이름표·작은 제목·시작하기 단계 이름·탭 링크
   (`<span class=tl>` · `<span class=jobk>` · `<h2>` · `<th>` · `<label class=f>` · `<p class=eyebrow>` · `<b class=gsname>` · `<a …>`)이
   `NAV_EN` 의 낱말과 **통째로 같을 때만** 그 자리를 바꿉니다. 사전에는 한 낱말짜리 키를 새로 넣지 않습니다.
+  예전부터 있는 한 글자 키(`대` `분` `초` `회` `예` `의`)는 앞뒤에 한글이 붙어 있으면 바꾸지 않습니다(`2대`·`3분` 만 — `그대로`·`초기화` 는 그대로).
   `수집`·`실행` 같은 낱말을 사전에 넣으면 번역이 빠진 문장 속 낱말까지 바뀌기 때문입니다.
 - **화면 문자열을 고치면** 사전도 고칩니다(CLAUDE.md). 새 조각은 소스에서 다시 뽑아 사전에 없는 키만 번역해 넣으면 됩니다.
 

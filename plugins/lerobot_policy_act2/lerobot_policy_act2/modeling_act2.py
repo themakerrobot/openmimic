@@ -45,6 +45,12 @@ from lerobot.utils.constants import ACTION, OBS_ENV_STATE, OBS_IMAGES, OBS_STATE
 from .configuration_act2 import DINOV2_BACKBONES, ACT2Config
 
 
+# Set True by tools that only need the backbone's shape (OpenVINO export, benchmarks): the checkpoint already holds
+# the weights, so never download them — a cached copy is used if present, otherwise the backbone is built empty.
+DINOV2_LOCAL_ONLY = False
+DINOV2_HUB_IMAGE_SIZE = 518   # image_size in facebook/dinov2-small / dinov2-base config.json
+
+
 class ACT2Policy(PreTrainedPolicy):
     """ACT2: Action Chunking Transformer with optional DINOv2 backbone / augmentation / flow head."""
 
@@ -156,13 +162,17 @@ class DinoV2Backbone(nn.Module):
         model = None
         if path:
             try:
-                model = Dinov2Model.from_pretrained(path)
+                model = Dinov2Model.from_pretrained(path, local_files_only=DINOV2_LOCAL_ONLY)
             except Exception as e:  # noqa: BLE001 — offline device: weights come from the checkpoint anyway
                 logging.warning("DINOv2 weights '%s' not loadable (%s) — random init; checkpoint weights override.", path, e)
         if model is None:
             heads = {384: 6, 768: 12}[hidden]
+            # Same architecture as the weights the checkpoint was trained from, so its state dict loads:
+            # the hub DINOv2 configs use image_size=518 (position embeddings 1+37*37; inputs of other sizes are
+            # interpolated at runtime). A backbone trained without hub weights was built at config.image_size.
+            size = DINOV2_HUB_IMAGE_SIZE if path else (config.image_size or 224)
             model = Dinov2Model(Dinov2Config(hidden_size=hidden, num_hidden_layers=12, num_attention_heads=heads,
-                                             patch_size=patch, image_size=config.image_size or 224))
+                                             patch_size=patch, image_size=size))
         self.model = model
         self.out_channels = hidden
         if config.freeze_backbone:
