@@ -685,6 +685,7 @@ X-VLA·MolmoAct2·pi0 계열·GR00T 등 CUDA 전용 대형 모델은 Intel PC �
 
 | 모듈 | 경로 |
 |---|---|
+| `openmimic_routes_data.py` | 프로젝트 · 데이터셋(검토·내려받기·올리기·태스크 설명 바꾸기·합치기) · 수집 |
 | `openmimic_routes_train.py` | 학습 · 모델(내보내기·가져오기·이어서 학습) · 허브(HF Jobs 클라우드 학습 포함) · OpenVINO 변환 |
 | `openmimic_routes_jobs.py` | 작업 · 데이터셋 영상(`/videos`) |
 
