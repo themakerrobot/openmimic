@@ -4,13 +4,31 @@
 
 ## 빠른 설치
 
-| OS | 설치 | 켜기 |
-|---|---|---|
-| Ubuntu 22.04 · 24.04 · 26.04 | `lerobot_conda.sh` | `./openmimic.sh start` |
-| Windows 10 · 11 (64비트) | `install.ps1` | 레포 폴더의 **`OpenMimic.bat`** 더블클릭 |
+| OS | 한 줄 설치 | 직접 설치 | 켜기 |
+|---|---|---|---|
+| Ubuntu 22.04 · 24.04 · 26.04 | `curl -fsSL https://raw.githubusercontent.com/themakerrobot/openmimic/main/get.sh \| bash` | `lerobot_conda.sh` | `openmimic start` (또는 `./openmimic.sh start`) |
+| Windows 10 · 11 (64비트) | `irm https://raw.githubusercontent.com/themakerrobot/openmimic/main/get.ps1 \| iex` | `install.ps1` | 바탕화면 · 시작 메뉴의 **OpenMimic** (= 레포 폴더의 `OpenMimic.bat`) |
 
 켜면 접속 주소가 나옵니다. 브라우저에서 **`http://<PC IP>:8080`** 으로 들어가면 처음엔 **셋업 마법사**가 바로 뜹니다.
 같은 네트워크의 노트북·태블릿에서 접속해도 됩니다.
+
+### 한 줄 설치
+
+`get.sh`(Ubuntu) · `get.ps1`(Windows) 는 레포를 받고 아래 **직접 설치** 와 같은 설치 스크립트를 돌린 뒤, 켜는 길을 만들어 줍니다.
+
+| | Ubuntu — `get.sh` | Windows — `get.ps1` |
+|---|---|---|
+| git | 없으면 `apt` 로 설치 (sudo) | 없으면 `winget` 으로 Git for Windows 설치 (설치 창 · UAC 확인이 뜰 수 있음) |
+| 받는 곳 | `~/project/openmimic` (고정 — `lerobot_conda.sh` 가 이 경로를 씀) | `%USERPROFILE%\project\openmimic` (`OPENMIMIC_DIR` 로 바꿈) |
+| 이미 있으면 | `git pull --ff-only` — 고친 파일이 있으면 멈춤 | 같음 |
+| 설치 | `lerobot_conda.sh` 를 nohup 으로 돌리고 로그를 화면에 보여 줌 (터미널이 끊겨도 설치는 계속) | `install.ps1` 을 그 창에서 실행 |
+| 켜는 길 | `~/.local/bin/openmimic` 명령 → `openmimic start · stop · status · log · update · autostart on` | 바탕화면 · 시작 메뉴에 `OpenMimic` 바로 가기 |
+
+- 설치 선택지는 환경 변수로 그대로 넘어갑니다: `OPENMIMIC_PLATFORM` · `OPENMIMIC_TORCH=xpu` (예: `curl … | OPENMIMIC_TORCH=xpu bash`,
+  PowerShell 은 먼저 `$env:OPENMIMIC_TORCH='xpu'`). 받기만 하려면 `OPENMIMIC_NO_INSTALL=1`.
+- 인터넷의 스크립트를 바로 실행하는 방식입니다. 먼저 읽어 보려면 주소를 브라우저로 열거나, 레포를 받은 뒤 `get.sh` · `get.ps1` 을 보세요.
+- `get.ps1` 은 BOM 없는 UTF-8 이라 `irm … | iex` 로 돌립니다. Windows PowerShell 5.1 에서 `-File` 로 직접 돌리면 한국어 메시지가 깨질 수 있으니
+  그때는 아래 `install.ps1` 을 쓰세요.
 
 ### Ubuntu 22.04 · 24.04 · 26.04
 
@@ -211,8 +229,12 @@ cd ~/project/openmimic
 ## 이미 설치된 기기 업데이트
 
 ```bash
-cd ~/project/openmimic && ./openmimic.sh update     # 보통은 이것만
+cd ~/project/openmimic && ./openmimic.sh update     # 보통은 이것만 (Windows: OpenMimic.bat update)
 ```
+
+**새 버전 알림** — OpenMimic 은 켠 지 1분 뒤와 그 뒤 6시간마다 `git fetch` 로 원격 브랜치에 새 커밋이 있는지만 봅니다
+(받거나 바꾸지 않습니다). 새 커밋이 있으면 상단바에 노란 **업데이트 있음** 이 뜨고, 누르면 위 명령을 알려 줍니다.
+인터넷이 없거나 git 으로 받은 설치가 아니면 아무것도 띄우지 않습니다. 끄려면 `OPENMIMIC_UPDATE_CHECK=0` 으로 켜세요.
 
 새로 필요한 패키지가 생긴 업데이트라면 아래를 한 번 더 합니다.
 
@@ -314,5 +336,7 @@ python tools_policybench.py --cams 3 --dim 12                 # 양팔
 python tools_policybench.py --policies act,smolvla --batch 4  # 일부 정책만 · 배치 바꾸기
 ```
 
-결과는 표로 나오고 `outputs/policybench_<시각>.md` 로 저장됩니다. 모델 계산만 재므로 실제 학습은 데이터 읽기만큼 더 걸릴 수 있습니다.
+결과는 표로 나오고 `outputs/policybench_<시각>.md`(·`.json`) 로 저장됩니다. 모델 계산만 재므로 실제 학습은 데이터 읽기만큼 더 걸릴 수 있습니다.
+**학습 탭의 메모리 · 시간 예상**은 이 기기에서 잰 결과가 있으면 그것을, 없으면 [POLICIES.md](POLICIES.md#메모리-사용량-실측) 의
+참고 실측값을 씁니다 — Intel GPU 기기라면 한 번 재 두면 예상이 정확해집니다 (예전 판이 남긴 `.md` 도 읽습니다).
 SmolVLA·Diffusion 은 학습 탭의 '필요한 패키지 설치' 를 먼저 해야 하고, SmolVLA·DINOv2 는 처음 한 번 인터넷으로 모델을 받습니다.

@@ -51,6 +51,7 @@ from fastapi.responses import (
     StreamingResponse,
 )
 
+import openmimic_bench as BENCH  # 학습 탭 메모리·시간 예상 (tools_policybench 실측값)
 import openmimic_health  # 시작 전 전원 점검 · 실행 중 서보 온도/전압 감시
 import openmimic_motors as M  # lerobot 모터 버스 내부(SDK) 기능은 여기서만 씁니다
 import openmimic_ov  # OpenVINO 변환·롤아웃. openvino 자체는 필요할 때 별도 프로세스에서만 import 합니다
@@ -3157,6 +3158,63 @@ NAV_GROUPS = [
 ]
 
 
+# ----------------------------- 업데이트 알림 ---------------------------------
+# 시작 1분 뒤와 그 뒤 6시간마다 git fetch 로 원격 브랜치에 새 커밋이 있는지만 봅니다 (받거나 바꾸지 않음).
+# 인터넷이 없거나 git 설치가 아니면 조용히 넘어갑니다. 끄기: OPENMIMIC_UPDATE_CHECK=0
+UPDATE = {"behind": 0, "branch": "", "checked": 0.0, "error": ""}
+UPDATE_EVERY_S = 6 * 3600
+UPDATE_CMD = "OpenMimic.bat update" if sys.platform == "win32" else "./openmimic.sh update"
+UPDATE_DIR = Path(__file__).resolve().parent      # git 저장소인 OpenMimic 코드 폴더
+
+
+def _git(*args, timeout=30):
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "LC_ALL": "C"}
+    return subprocess.run(["git", "-C", str(UPDATE_DIR), *args], capture_output=True,
+                          text=True, timeout=timeout, env=env,
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))   # Windows 백그라운드 실행에서 콘솔 창이 뜨지 않게
+
+
+def check_update():
+    """원격 추적 브랜치(@{u})를 fetch 하고 HEAD 보다 앞선 커밋 수를 UPDATE 에 적습니다."""
+    try:
+        up = _git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+        if up.returncode or "/" not in up.stdout.strip():
+            UPDATE.update(behind=0, branch="", error="원격 추적 브랜치 없음", checked=time.time())
+            return UPDATE
+        remote, branch = up.stdout.strip().split("/", 1)
+        f = _git("fetch", "--quiet", "--no-tags", remote, branch, timeout=60)
+        if f.returncode:
+            UPDATE.update(error=(f.stderr.strip().splitlines() or ["git fetch 실패"])[-1][:200], checked=time.time())
+            return UPDATE
+        n = _git("rev-list", "--count", "HEAD..@{u}")
+        UPDATE.update(behind=int(n.stdout.strip() or 0) if not n.returncode else 0, branch=branch, error="",
+                      checked=time.time())
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        UPDATE.update(error=str(e)[:200], checked=time.time())
+    return UPDATE
+
+
+def start_update_checker():
+    if os.environ.get("OPENMIMIC_UPDATE_CHECK", "1").strip().lower() in ("0", "off", "false", "no"):
+        return
+
+    def loop():
+        time.sleep(60)
+        while True:
+            check_update()
+            time.sleep(UPDATE_EVERY_S)
+    threading.Thread(target=loop, name="update-check", daemon=True).start()
+
+
+def update_chip():
+    if UPDATE["behind"] <= 0:
+        return ""
+    tip = ("새 버전이 있습니다 — 실행 중인 작업이 없을 때 OpenMimic 을 켠 터미널(창)에서 Ctrl+C 로 끈 뒤 이 명령을 실행하세요: "
+           f"{UPDATE_CMD} ({UPDATE['branch']} · +{UPDATE['behind']})")
+    return (f'<a href="/jobs" title="{esc(tip)}" onclick="alert(this.title);return false">'
+            f'<span class="badge b-warn">업데이트 있음</span></a>')
+
+
 def nav_html(active=""):
     """상단바: 브랜드 · 큰 탭 4개 | 열린 프로젝트 칩 · (문제일 때만) 포트 미설정 · (실행 중일 때만) 작업 표시 · ☰ 메뉴.
     프로젝트 목록은 칩, 작업 목록·한/영·전체화면은 ☰ 메뉴, 허브는 데이터 › 허브 하위 탭에 있습니다."""
@@ -3170,6 +3228,7 @@ def nav_html(active=""):
              f'<span class=chipsub> · {esc(kind()["label"])} {arms}</span></span></a>')
     if not ports_configured():         # 문제가 있을 때만 뜨는 칩
         right += '<a href="/setup/wizard" title="셋업 마법사에서 포트를 정하세요"><span class="badge b-warn">포트 미설정</span></a>'
+    right += update_chip()             # 새 버전이 있을 때만
     if running:                        # 대기 중에는 아무것도 띄우지 않습니다
         j = running[0]
         extra = f' +{len(running) - 1}' if len(running) > 1 else ''
@@ -4732,15 +4791,16 @@ def train_page():
       <label class=f>데이터셋 <select id=ds onchange="polCheck()">{ds_opts}</select></label>
       <label class=f>정책 <select id=policy onchange="polHint()">{''.join(f'<option value="{k}">{esc(v["label"])}{" — 패키지 미설치" if policy_missing(k) else ""}</option>' for k, v in TRAIN_POLICIES.items())}</select></label>
       <label class=f>출력 이름 <input id=name placeholder="비우면 정책_데이터셋" size=22></label>
-      <label class=f>step 수 <input id=steps value=80000 size=7></label>
-      <label class=f>배치 <input id=batch value=8 size=4></label>
+      <label class=f>step 수 <input id=steps value=80000 size=7 oninput="polCheckSoon()"></label>
+      <label class=f>배치 <input id=batch value=8 size=4 oninput="polCheckSoon()"></label>
       <label class=f>실행 위치 <select id=target onchange="polCheck()"><option value=local>이 기기</option></select></label>
       <label class=f title="CUDA 에서 메모리·시간 절약. 손실이 튀면 끄세요"><span><input type=checkbox id=amp> AMP</span></label>
       <button class=primary {'' if dsets else 'disabled'}>학습 시작</button>
     </form>
     <p class=muted id=polhint style="margin:-4px 0 6px"></p>
     <div class=row id=polopts style="margin:0 0 6px"></div>
-    <p id=polcheck style="margin:0 0 10px"></p>
+    <p id=polcheck style="margin:0 0 6px"></p>
+    <div class=muted id=polest style="margin:0 0 10px;display:none"></div>
     <div class="muted mono" id=which style="margin-bottom:8px"></div>
     <p class=muted id=nochart>학습을 시작하면 손실(loss)·기울기·학습률 그래프와 로그가 여기에 나옵니다.</p>
     <div id=charts style="display:none">
@@ -4763,14 +4823,23 @@ def train_page():
       const q=++checkSeq, el=document.getElementById('polcheck');
       const u='/api/train/check?dataset='+encodeURIComponent(document.getElementById('ds').value)
         +'&policy='+document.getElementById('policy').value+'&opts='+polOpts().join(',')
-        +'&target='+encodeURIComponent(document.getElementById('target').value);
+        +'&target='+encodeURIComponent(document.getElementById('target').value)
+        +'&batch='+encodeURIComponent(document.getElementById('batch').value)+'&steps='+encodeURIComponent(document.getElementById('steps').value);
       let d; try{{ d=await (await fetch(u)).json(); }}catch(e){{ return; }}
       if(q!==checkSeq) return;
       el.innerHTML='';
       if(d.error){{ const b=document.createElement('span'); b.className='badge b-bad'; b.textContent=d.error; el.appendChild(b); }}
       (d.warnings||[]).forEach(w=>{{ const b=document.createElement('span'); b.className='badge b-warn';
         b.style.marginRight='6px'; b.textContent=w; el.appendChild(b); }});
+      const es=document.getElementById('polest'), e=d.estimate;   // 메모리·시간 예상 (tools_policybench 실측값)
+      es.innerHTML=''; es.style.display=e?'':'none';
+      if(e){{ const t=document.createElement('span'); t.textContent=e.text;
+        if(e.level!=='ok'){{ t.className='badge '+(e.level==='bad'?'b-bad':'b-warn'); }}
+        es.appendChild(t);
+        if((e.hints||[]).length){{ const n=document.createElement('div'); n.className='muted'; n.style.fontSize='12px';
+          n.textContent=e.hints.join(' · '); es.appendChild(n); }} }}
     }}
+    let estT; function polCheckSoon(){{ clearTimeout(estT); estT=setTimeout(polCheck,400); }}
     async function installPol(){{
       const p=document.getElementById('policy').value;
       if(!confirm(p+' 에 필요한 패키지('+MISS[p].join(', ')+')를 설치합니다. 몇 분 걸릴 수 있습니다. 계속할까요?')) return;
@@ -4858,22 +4927,42 @@ def train_page():
     </script>"""
 
 
+def ds_train_shape(info):
+    """데이터셋 info.json → (카메라 수, 동작 차원, 첫 카메라 (H, W) 또는 None) — 학습 메모리·시간 예상용."""
+    feats = info.get("features") or {}
+    cams = [f for k, f in feats.items() if k.startswith("observation.images.") and f.get("dtype") in ("video", "image")]
+    hw = None
+    if cams:
+        sh, names = list(cams[0].get("shape") or []), list(cams[0].get("names") or [])
+        if len(sh) == 3:
+            hw = (sh[names.index("height")], sh[names.index("width")]) if {"height", "width"} <= set(names) else (sh[0], sh[1])
+    act = list((feats.get("action") or {}).get("shape") or [0])
+    return len(cams), int(act[0] if act else 0), hw
+
+
 @app.get("/api/train/check")
-def api_train_check(dataset: str = "", policy: str = "act", opts: str = "", target: str = "local"):
-    """학습 시작 전 점검 — 화면에서 데이터셋·정책·선택지를 바꿀 때마다 부릅니다."""
+def api_train_check(dataset: str = "", policy: str = "act", opts: str = "", target: str = "local",
+                    batch: str = "8", steps: str = ""):
+    """학습 시작 전 점검 — 화면에서 데이터셋·정책·선택지·배치·step 을 바꿀 때마다 부릅니다.
+    이 기기 학습이면 메모리·시간 예상(openmimic_bench)도 돌려줍니다."""
     if policy not in TRAIN_POLICIES or not safe_name(dataset) or not (DATA_ROOT / dataset / "meta/info.json").is_file():
-        return {"error": "", "warnings": []}
-    _, err, warns = policy_train_args(policy, DATA_ROOT / dataset, [o for o in opts.split(",") if o])
+        return {"error": "", "warnings": [], "estimate": None}
+    ol = [o for o in opts.split(",") if o]
+    _, err, warns = policy_train_args(policy, DATA_ROOT / dataset, ol)
+    est = None
     if not err and target == "local":
         cu = local_cuda()
         if cu.get("ok"):
             warns.append(f"GPU: {cu.get('name')} · {cu.get('vram_gb')} GiB")
         elif cu.get("xpu"):
-            warns.append(f"Intel GPU(XPU) {cu.get('xpu_name')} 로 학습합니다 — 내장 GPU 라 느립니다 "
-                         "(Arc 140V · ACT · 카메라 3대 · 배치 8 에서 스텝당 약 2.3초). 긴 학습은 실행 위치를 HF 작업으로 고르세요")
+            warns.append(f"Intel GPU(XPU) {cu.get('xpu_name')} 로 학습합니다 — 내장 GPU 라 CUDA GPU 보다 많이 느립니다. "
+                         "긴 학습은 실행 위치를 HF 작업으로 고르세요")
         else:
             warns.append("이 기기에는 학습 가속 장치가 없어 CPU 로 학습합니다 — 매우 느립니다. 실행 위치를 HF 작업으로 고르세요")
-    return {"error": err, "warnings": warns}
+        cams, dim, hw = ds_train_shape(load_json(DATA_ROOT / dataset / "meta/info.json", {}))
+        est = BENCH.estimate(policy, ol, cams, dim, _clamp_int(batch, 8, 1, 4096),
+                             _clamp_int(steps, TRAIN_POLICIES[policy]["steps"], 1, 100000000), cu, OUT_ROOT, hw=hw)
+    return {"error": err, "warnings": warns, "estimate": est}
 
 
 @app.post("/api/train")
@@ -11557,6 +11646,7 @@ if __name__ == "__main__":
     if len(sys.argv) >= 4 and sys.argv[1] == "--worker":
         sys.exit(worker_main(sys.argv[2], sys.argv[3]))
     leave_old_sim_env()
+    start_update_checker()
     print(f"data : {DATA_ROOT}\nouts : {OUT_ROOT}\njobs : {JOB_DIR}\nrun  : {RUN_DIR}")
     print(f"conf : {CONFIG_FILE}  (mode={CFG['mode']}, arms={SIDES}, cams={list(CAM_SPECS)})")
     for u in lan_urls(PORT):

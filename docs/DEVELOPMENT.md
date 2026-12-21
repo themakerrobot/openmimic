@@ -50,9 +50,11 @@
 | `plugins/lerobot_teleoperator_bi_omx/` | 양팔 OMX 리더 `bi_omx_leader` |
 | `plugins/lerobot_policy_act2/` | ACT2 정책 `act2` — lerobot ACT 블록을 import 하고 증강·청크 보간·DINOv2 백본·flow 헤드를 설정으로 붙임 |
 | `tools_act2bench.py` | ACT 와 ACT2 변형을 같은 step·시드로 학습해 시간·loss·추론 지연·성공률을 표로 비교 |
-| `tools_policybench.py` | 데이터셋 없이 임의 입력으로 정책별 학습 step 시간·메모리(CUDA·XPU 는 torch 최대 할당량)를 이 기기에서 잼 — 정책마다 새 프로세스 |
+| `tools_policybench.py` | 데이터셋 없이 임의 입력으로 정책별 학습 step 시간·메모리(CUDA·XPU 는 torch 최대 할당량)를 이 기기에서 잼 — 정책마다 새 프로세스. 결과 `outputs/policybench_<시각>.md`·`.json` |
+| `openmimic_bench.py` | 학습 탭 메모리·시간 예상 — 이 기기 `policybench` 결과(없으면 `REF` 참고 실측)를 카메라 수·배치로 어림하고 VRAM·RAM 과 비교 |
 | `urdf/` | 3D 용 URDF·STL — SO-101 (TheRobotStudio), OMX-F (ROBOTIS) |
 | `lerobot_conda.sh` | 새 기기 설치 스크립트 |
+| `get.sh` · `get.ps1` | 한 줄 설치 — git 확인 → 레포 받기(있으면 `pull --ff-only`) → `lerobot_conda.sh`·`install.ps1` → `~/.local/bin/openmimic` 명령 · 바탕화면/시작 메뉴 바로 가기. `get.ps1` 은 `irm \| iex` 용이라 BOM 없는 UTF-8 이고 `exit` 대신 `throw` |
 | `activate.sh` | conda 활성화 + `HF_HOME` + 작업 폴더 이동 (`lerobot_conda.sh` 가 생성) |
 | `install.ps1` · `openmimic.ps1` · `activate.ps1` | Windows 판 설치·실행 도구·환경 켜기 (UTF-8 BOM — Windows PowerShell 5.1 이 BOM 없는 파일을 시스템 코드 페이지로 읽어 한국어가 깨짐) |
 | `.gitattributes` | `*.ps1` 은 CRLF, `*.sh` 는 LF 로 체크아웃 (Windows 에서 clone 해도 bash 스크립트가 깨지지 않게) |
@@ -549,6 +551,12 @@ X-VLA·MolmoAct2·pi0 계열·GR00T 등 CUDA 전용 대형 모델은 Intel PC �
   `nobb` 선택지는 `--policy.pretrained_backbone_weights=null`. 캐시(`$TORCH_HOME/hub/checkpoints/resnet18-f37072fd.pth`)가 없거나 40 MB 이하(빈·잘린 파일 — 그대로 두면 학습이 `EOFError` 로 죽음)면 경고.
 - **장치 확인**: OpenMimic 본체는 torch 를 import 하지 않으므로 `local_cuda()` 가 하위 프로세스로 `torch.cuda`·`torch.xpu` 를 묻고
   10분 캐시합니다. 학습 탭 점검에 학습 장치(GPU / XPU / CPU)를 표시만 하고 막지는 않습니다.
+- **메모리·시간 예상**: `/api/train/check` 가 `ds_train_shape(info)`(카메라 수·동작 차원·첫 카메라 해상도)와 배치·step 으로
+  `openmimic_bench.estimate()` 를 불러 `estimate` 를 돌려줍니다 (이 기기 학습일 때만). 정책·선택지는 측정 변형으로 바꿉니다
+  (ACT2 선택지 없음 = `act`, `dino` → `act2-dino`, `flow` → `act2-flow`, 둘 다면 `act2-dino` 로 어림). 값은 이 기기 `outputs/policybench_*.json`
+  (예전 판 `.md` 도 정규식으로 읽음) → `REF[장치 종류]` 순. 카메라 수는 두 점 직선 보간·연장, 한 점뿐이면 같은 종류 → CUDA 참고값의 비율,
+  배치는 비례. 메모리를 VRAM(CUDA) 또는 전체 RAM + 0.8 GB(XPU·CPU)와 비교해 75% / 95% 에서 warn / bad — 표시만 하고 막지 않습니다.
+  XPU 메모리는 잰 적이 없어 CUDA 값으로 어림하고 출처에 "확인 필요" 를 붙입니다.
 - **SmolVLA**: `lerobot/smolvla_base` 의 영상 입력은 `observation.images.camera1~3` 이라, 데이터셋 카메라 이름(top·wrist …)이 다르면
   lerobot `validate_visual_features_consistency` 가 학습 시작 때 거부합니다. `cam_order` 순(전경 → 손목)으로 `--rename_map` 을 붙이고,
   4대 이상이면 앞 3대만 쓴다고 경고합니다. 영상 정규화가 IDENTITY 라 통계 키 이름은 상관없고, 매핑은 `train_config.json` 에 남아 롤아웃이 다시 씁니다.
@@ -709,6 +717,10 @@ Intel NPU·GPU 드라이버는 설치하지 않고 점검·안내만 합니다. 
 - torch 고정용 `PIP_CONSTRAINT` 에서 로컬 버전 꼬리표(`+cu130`, `+cpu`)는 뗍니다 — 붙어 있으면 pip 가
   `Cannot install None … ResolutionImpossible` 로 lerobot 설치를 포기합니다. `torch==2.11.0` 은 설치된 `2.11.0+cu130` 을 그대로 만족합니다.
 - `intel` 플랫폼: `openvino>=2025.4`, `nncf>=2.19`, `render`·`video` 그룹. NPU/GPU 드라이버는 점검·안내만 합니다.
+- **업데이트 알림** (`check_update` · `start_update_checker`): `python main.py` 로 켰을 때만(import 로는 안 돎) 데몬 스레드가 1분 뒤 · 6시간마다
+  `git rev-parse @{u}` → `git fetch --quiet --no-tags <remote> <branch>` → `git rev-list --count HEAD..@{u}` 를 돌려 `UPDATE` 에 적고,
+  `nav_html` 이 0 보다 크면 '업데이트 있음' 칩을 붙입니다. 작업 폴더·HEAD 는 바꾸지 않습니다. `GIT_TERMINAL_PROMPT=0` 이라 인증을 묻지 않고,
+  Windows 는 `CREATE_NO_WINDOW`. 끄기: `OPENMIMIC_UPDATE_CHECK=0`.
 
 ## 테스트
 
@@ -739,6 +751,9 @@ ruff check --select F,E9 --exclude vendor .      # 이름 오류·문법 오류
 | `test_replay.py` | 에피소드 재생 — 첫 자세까지 천천히·프레임 순서·시작 자세 복귀, 중지·E-STOP·서보 이상 때 복귀 여부, 시작 전 거부 |
 | `test_record_worker.py` | 수집 worker 상태 기계 — 리셋 시간 자동 시작·멈춤(`p`), 0 이면 직접 시작 |
 | `test_dataset_edit.py` | 태스크 설명 바꾸기(한 에피소드·백업·하드링크), 합치기(구성 다른 데이터셋 거부·결과 에피소드 수) — 실제 `lerobot-edit-dataset` |
+| `test_bench.py` | 메모리·시간 예상 — 참고값, 카메라 수·배치 어림, VRAM·RAM 경고, 이 기기 `.md`(예전 판)·`.json` 우선, `tools_policybench` 저장 형식, `/api/train/check` |
+| `test_update_check.py` | 업데이트 알림 — 원격에 새 커밋 2개면 2, 작업 폴더는 그대로, git 저장소가 아니면 조용히, `OPENMIMIC_UPDATE_CHECK=0` |
+| `test_get_scripts.py` | 한 줄 설치 — `get.sh`(Linux, root 아닐 때) · `get.ps1`(Windows, `iex`) 를 이 레포를 원격 삼아 설치 단계 없이: 받기·명령·바로 가기·다시 실행·고친 파일이 있으면 멈춤 |
 
 CI(`.github/workflows/tests.yml`)는 push·PR 마다 Ubuntu 24.04 와 Windows 에서 같은 일을 합니다 — `lerobot_conda.sh` 의 `LEROBOT_COMMIT` 을
 그대로 받아 CPU torch(`<2.12`)로 설치하고 ruff → pytest. 실제 팔·카메라·NPU/GPU 는 CI 로 확인할 수 없으므로 아래 수동 점검이 계속 필요합니다.

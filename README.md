@@ -46,6 +46,7 @@ HuggingFace [lerobot](https://github.com/huggingface/lerobot) 위에서 돌아�
 - **한팔도 양팔도** — SO-ARM101 · ROBOTIS OMX 를 한팔 · 양팔로. 전환은 버튼 하나.
 - **학습은 원하는 곳에서** — 내 PC 의 Intel 내장 GPU · NVIDIA GPU · Jetson Thor. 오래 걸리면 Hugging Face 클라우드 GPU(HF Jobs)를
   그때만 시간 단위로 빌립니다 (T4 시간당 $0.40 부터, 학습 화면에 요금 표시 — 이때만 데이터셋이 내 계정의 비공개 저장소로 올라갑니다).
+  학습 화면이 고른 정책 · 배치로 메모리와 걸릴 시간을 미리 어림해 보여 줍니다.
 - **팔을 지키는 안전장치** — 시작 전 전원 점검으로 어댑터 혼용을 막고, 실행 중 서보 온도 · 전압을 감시해 이상하면 자동 정지.
 - **좋은 데이터** — 실제 수집 주기 표시, 카메라 동기 재생 · 3D · 관절 그래프로 에피소드 리뷰, 불량 에피소드 일괄 삭제, 실제 팔로 에피소드 재생, 데이터셋 합치기 · 태스크 설명 수정, 끊긴 데이터셋 복구.
 - **실기 성공률** — 실행 중 S / F 키로 기록해 체크포인트별 성공률을 비교합니다.
@@ -66,23 +67,22 @@ HuggingFace [lerobot](https://github.com/huggingface/lerobot) 위에서 돌아�
 
 ## 시작하기
 
-**Ubuntu**
+**Ubuntu** (터미널)
 
 ```bash
-git clone https://github.com/themakerrobot/openmimic.git ~/project/openmimic && cd ~/project/openmimic
-./lerobot_conda.sh          # 설치 — 끝나면 한 번 로그아웃 후 다시 로그인
-./openmimic.sh start        # 켜기 — 접속 주소가 나옵니다
+curl -fsSL https://raw.githubusercontent.com/themakerrobot/openmimic/main/get.sh | bash   # 설치 — 끝나면 한 번 로그아웃 후 다시 로그인
+openmimic start                                                                            # 켜기 — 접속 주소가 나옵니다
 ```
 
 **Windows** (PowerShell)
 
 ```powershell
-git clone https://github.com/themakerrobot/openmimic.git $HOME\project\openmimic; cd $HOME\project\openmimic
-powershell -ExecutionPolicy Bypass -File .\install.ps1     # 설치
-.\OpenMimic.bat                                            # 켜기 — 다음부터는 탐색기에서 더블클릭
+irm https://raw.githubusercontent.com/themakerrobot/openmimic/main/get.ps1 | iex   # 설치 — 바탕화면에 OpenMimic 바로 가기가 생깁니다
 ```
 
+설치가 끝나면 바탕화면의 **OpenMimic** 을 더블클릭해 켭니다.
 브라우저로 **`http://<PC IP>:8080`** 에 들어가면 셋업 마법사가 나머지를 안내합니다.
+직접 받아 설치하는 방법과 설치 선택지는 [설치 · 운영](docs/INSTALL.md) 에 있습니다.
 
 ## 문서
 

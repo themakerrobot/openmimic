@@ -46,6 +46,7 @@ Start OpenMimic on the PC the arms are plugged into, then open it from a laptop 
 - **Single or bimanual** — SO-ARM101 and ROBOTIS OMX, one arm or two. Switching is one button.
 - **Train where you like** — your PC's Intel integrated GPU, an NVIDIA GPU or a Jetson Thor. If that takes too long, rent a Hugging Face cloud GPU (HF Jobs)
   by the hour just for that (from $0.40/h for a T4, shown on the training screen — only then is the dataset uploaded to a private repo in your account).
+  The training screen estimates memory and time ahead for the chosen policy and batch.
 - **Safety for the arms** — a power check before starting blocks swapped adapters, and servo temperature and voltage are watched during a run with automatic stop.
 - **Good data** — actual collect rate on screen, episode review with synced cameras · 3D · joint plots, bulk delete of bad episodes, episode replay on the real arm, dataset merge · task description edit, repair of broken datasets.
 - **Real-world success rate** — press S / F during a run to compare checkpoints by success rate.
@@ -66,23 +67,22 @@ Start OpenMimic on the PC the arms are plugged into, then open it from a laptop 
 
 ## Get started
 
-**Ubuntu**
+**Ubuntu** (terminal)
 
 ```bash
-git clone https://github.com/themakerrobot/openmimic.git ~/project/openmimic && cd ~/project/openmimic
-./lerobot_conda.sh          # install — log out and back in once when it finishes
-./openmimic.sh start        # start — prints the address to open
+curl -fsSL https://raw.githubusercontent.com/themakerrobot/openmimic/main/get.sh | bash   # install — log out and back in once when it finishes
+openmimic start                                                                            # start — prints the address to open
 ```
 
 **Windows** (PowerShell)
 
 ```powershell
-git clone https://github.com/themakerrobot/openmimic.git $HOME\project\openmimic; cd $HOME\project\openmimic
-powershell -ExecutionPolicy Bypass -File .\install.ps1     # install
-.\OpenMimic.bat                                            # start — next time, just double-click it in Explorer
+irm https://raw.githubusercontent.com/themakerrobot/openmimic/main/get.ps1 | iex   # install — adds an OpenMimic shortcut to the desktop
 ```
 
+When it finishes, double-click **OpenMimic** on the desktop to start it.
 Open **`http://<PC IP>:8080`** in a browser and the setup wizard guides you through the rest.
+Manual install and install options are in [Install · operation](docs/INSTALL.md) (Korean).
 
 ## Documents
 

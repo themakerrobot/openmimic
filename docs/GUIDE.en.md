@@ -51,7 +51,8 @@ The four main tabs at the top follow the work order: **Robot · Data · Training
 - Each list row shows one button (e.g. **Run** on a model); the rest, such as download, export and delete, are in the **⋯** menu at the end of the row
 - Rarely used settings and long explanations are folded under **▸**
 - The top right has only the open **project** chip (robot model and single/bimanual; click for the project list) and the **☰ menu**
-  (job list · 한국어/English · fullscreen). **Port not set** appears when ports are empty, and **● job name** (click for its log) while a job such as collection or training runs
+  (job list · 한국어/English · fullscreen). **Port not set** appears when ports are empty, and **● job name** (click for its log) while a job such as collection or training runs.
+  **Update available** appears when a new version is out — click it for the update command ([INSTALL.md](INSTALL.md#이미-설치된-기기-업데이트), Korean)
 - If something has to be done first (e.g. no port set, no dataset), the start button on that screen is disabled and a **large button shows where to go**
 
 ### Robot › Ports & cameras
@@ -138,6 +139,8 @@ Choose a dataset and a **policy** and train. Loss, grad norm and learning-rate g
 | **SmolVLA** | Fine-tunes a 450M pretrained model that uses the task description (language) (GPU recommended). Uses up to 3 cameras; camera names are matched automatically |
 
 - A dataset/policy mismatch is flagged in red **before starting** (camera resolution, single/bimanual, etc.)
+- Below it, the **estimated memory and training time** are shown — from this device's `tools_policybench.py` results if present, otherwise from reference measurements.
+  Yellow when memory is tight for the VRAM/RAM, red when it may not fit — lower the batch ([POLICIES.md](POLICIES.md#학습-탭의-메모리--시간-예상), Korean)
 - 10 episodes and a few thousand steps only check the workflow. For the arm to actually grasp, you need **about 50 demos** and enough steps (tens of thousands) — that takes long on an integrated GPU, so HF Jobs is recommended
 - Choose **HF Jobs** under **Run on** to train on Hugging Face cloud GPUs (paid; the hourly price is shown in the list).
   Enter a Hugging Face token in **Data › Hub** first; check the Hugging Face pricing pages for the conditions (plan, payment method).

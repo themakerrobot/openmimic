@@ -10,7 +10,8 @@
   lerobot 정책을 만들고 forward → backward → 옵티마이저 step 을 --steps 번 돌립니다. 앞 3 step 은 준비(컴파일·캐시)로 빼고
   나머지의 중앙값을 step 시간으로 씁니다. GPU(CUDA·XPU)는 torch 의 최대 할당량(드라이버 몫 제외), CPU 는 모델을 만들기 전 대비
   프로세스 최대 메모리 증가분을 적습니다.
-  결과는 표로 출력하고 outputs/policybench_<시각>.md 로 저장합니다.
+  결과는 표로 출력하고 outputs/policybench_<시각>.md(.json) 로 저장합니다. 학습 탭의 메모리·시간 예상이 이 결과를
+  참고값(RTX 5090·CPU 실측)보다 먼저 씁니다.
 
 읽을 때 주의
   - 모델 계산만 잽니다. 실제 학습은 여기에 데이터 읽기(영상 디코딩)가 더해져, 데이터 읽기가 느린 기기에서는 실제 step 이 더 깁니다.
@@ -225,7 +226,13 @@ def main():
     out = PROJ / "outputs" / f"policybench_{time.strftime('%Y%m%d_%H%M%S')}.md"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(md, encoding="utf-8")
-    print(f"저장: {out}")
+    # 학습 탭의 메모리·시간 예상이 이 파일을 읽습니다 (openmimic_bench.load_local)
+    kind = next((r["device"] for r in rows if "device" in r), "")
+    name = next((r["device_name"] for r in rows if "device" in r), "")
+    out.with_suffix(".json").write_text(json.dumps(
+        {"device": kind, "device_name": name, "cams": a.cams, "dim": a.dim, "batch": a.batch, "size": a.size,
+         "steps": a.steps, "rows": rows}, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"저장: {out} (+ .json — 학습 탭 예상에 쓰임)")
     return 0
 
 
