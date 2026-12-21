@@ -42,6 +42,7 @@ import statistics
 import sys
 import time
 
+import openmimic_motors as M
 import openmimic_platform as P
 
 JOINTS = ("shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper")
@@ -88,51 +89,33 @@ def unwrap_step(prev: int, cur: int) -> int:
 
 # --------------------------------------------------------------------------- 버스
 class BusIO:
-    """lerobot FeetechMotorsBus 를 얇게 감쌉니다. 모든 호출이 (값, 에러바이트) 를 돌려주고
-    예외를 던지지 않습니다 — 불량 팔을 검사하는 도구라 실패도 결과입니다."""
+    """lerobot Feetech 버스를 얇게 감쌉니다. 모든 호출이 (값, 에러바이트) 를 돌려주고
+    예외를 던지지 않습니다 — 불량 팔을 검사하는 도구라 실패도 결과입니다 (openmimic_motors.RawIO)."""
 
     def __init__(self, port: str):
         from lerobot.motors import Motor, MotorNormMode
         from lerobot.motors.feetech import FeetechMotorsBus
-        from lerobot.motors.motors_bus import get_address
 
-        self._get_address = get_address
         self.bus = FeetechMotorsBus(
             P.resolve_serial_port(port), {n: Motor(IDS[n], "sts3215", MotorNormMode.DEGREES) for n in JOINTS})
         self.bus.connect(handshake=False)
+        self.io = M.RawIO(self.bus, "sts3215")
 
     def close(self):
-        try:
-            self.bus.port_handler.closePort()
-        except Exception:
-            pass
-
-    def _addr(self, name):
-        return self._get_address(self.bus.model_ctrl_table, "sts3215", name)
+        self.io.close()
 
     def ping(self, id_):
-        model, comm, err = self.bus.packet_handler.ping(self.bus.port_handler, id_)
-        return (model if self.bus._is_comm_success(comm) else None), err
+        return self.io.ping(id_)
 
     def scan(self):
         """broadcast ping — 1~6 밖의 ID 가 섞여 있는지 확인용. 실패하면 None."""
-        try:
-            return self.bus.broadcast_ping() or {}
-        except Exception:
-            return None
+        return self.io.scan()
 
     def read(self, id_, name):
-        addr, n = self._addr(name)
-        v, comm, err = self.bus._read(addr, n, id_, raise_on_error=False)
-        if not self.bus._is_comm_success(comm):
-            return None, 0
-        return self.bus._decode_sign(name, {id_: v})[id_], err
+        return self.io.read(id_, name)
 
     def write(self, id_, name, value):
-        addr, n = self._addr(name)
-        v = self.bus._encode_sign(name, {id_: int(value)})[id_]
-        comm, err = self.bus._write(addr, n, id_, v, raise_on_error=False)
-        return self.bus._is_comm_success(comm), err
+        return self.io.write(id_, name, value)
 
 
 # --------------------------------------------------------------------------- 결과

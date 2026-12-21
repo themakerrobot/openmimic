@@ -52,6 +52,7 @@ from fastapi.responses import (
 )
 
 import openmimic_health  # 시작 전 전원 점검 · 실행 중 서보 온도/전압 감시
+import openmimic_motors as M  # lerobot 모터 버스 내부(SDK) 기능은 여기서만 씁니다
 import openmimic_ov  # OpenVINO 변환·롤아웃. openvino 자체는 필요할 때 별도 프로세스에서만 import 합니다
 import openmimic_platform as P  # Linux/Windows 차이 (포트·카메라·작업 프로세스·공유 폴더)
 
@@ -1690,26 +1691,6 @@ def log_tail(jid, nbytes=65536):
 
 
 # ----------------------------- 팔 연결 · 해제 공용 -----------------------------
-def _write_nothrow(bus, motor, reg, value, tries=3):
-    """레지스터 쓰기 — 서보가 에러 비트(과부하 보호 등)를 돌려줘도 예외를 내지 않습니다.
-    lerobot bus.write 는 에러 비트만 있어도 RuntimeError 라, 과부하로 멈춘 모터 하나 때문에
-    나머지 모터의 토크 해제까지 건너뛰게 됩니다. 반환: 통신 성공 여부."""
-    from lerobot.motors.motors_bus import get_address
-    m = bus.motors[motor]
-    try:
-        addr, n = get_address(bus.model_ctrl_table, m.model, reg)
-    except KeyError:
-        return False                    # 이 모터에는 없는 레지스터 (Dynamixel 에는 Lock 이 없음)
-    for _ in range(tries):
-        try:
-            comm, _err = bus._write(addr, n, m.id, value, raise_on_error=False)
-        except Exception:
-            continue
-        if bus._is_comm_success(comm):
-            return True
-    return False
-
-
 CONFIG_WRITE_RETRY = 3      # 설정 레지스터 쓰기 실패 시 더 시도할 횟수
 
 
@@ -1737,16 +1718,12 @@ def retrying_writes(bus, retry=CONFIG_WRITE_RETRY):
 
 def torque_off_all(bus):
     """모든 모터 Torque_Enable=0 (+ Lock=0). 한 모터가 실패해도 끝까지 갑니다. 반환: 실패한 모터 목록."""
-    try:
-        bus.port_handler.clearPort()
-        bus.port_handler.is_using = False
-    except Exception:
-        pass
+    M.release_port(bus)
     failed = []
     for motor in bus.motors:
-        if not _write_nothrow(bus, motor, "Torque_Enable", 0):
+        if not M.write_nothrow(bus, motor, "Torque_Enable", 0):
             failed.append(motor)
-        _write_nothrow(bus, motor, "Lock", 0, tries=1)     # Feetech 만 (Dynamixel 은 건너뜀)
+        M.write_nothrow(bus, motor, "Lock", 0, tries=1)     # Feetech 만 (Dynamixel 은 건너뜀)
     return failed
 
 
@@ -1758,7 +1735,7 @@ def close_arm(dev, disable_torque=True):
         if bus is not None and bus.is_connected:
             if disable_torque:
                 torque_off_all(bus)
-            bus.port_handler.closePort()
+            M.close_port(bus)
     except Exception:
         pass
     for cam in (getattr(dev, "cameras", None) or {}).values():
@@ -1957,7 +1934,7 @@ class ArmCtl:
                 self.limits[name] = (-170.0, 170.0)
                 continue
             # lerobot MotorsBus._normalize(DEGREES) 와 동일한 식
-            max_res = bus.model_resolution_table[bus.motors[name].model] - 1
+            max_res = M.resolution(bus, bus.motors[name].model) - 1
             mid = (c.range_min + c.range_max) / 2
             lo = (c.range_min - mid) * 360 / max_res
             hi = (c.range_max - mid) * 360 / max_res
@@ -2367,22 +2344,22 @@ def probe_port(port, full=False):
     if full:
         # lerobot scan_port 는 중간에 오류가 나면 포트를 닫지 않습니다 (Windows 는 COM 을 한 곳만 열 수 있어 그 뒤로 못 씀)
         bus = Bus(port, {})
-        bus._connect(handshake=False)
+        M.open_port(bus)
         found = {}
         try:
-            for baud in bus.available_baudrates:
+            for baud in M.baudrates(bus):
                 bus.set_baudrate(baud)
-                ids_models = bus.broadcast_ping()
+                ids_models = M.scan_ids(bus)
                 if ids_models:
                     found[baud] = list(ids_models)
         finally:
-            bus.port_handler.closePort()
+            M.close_port(bus)
         return {"baudrates": {str(b): sorted(ids) for b, ids in found.items()}}
     bus = Bus(port, {})
     bus.connect(handshake=False)
     try:
         bus.set_baudrate(Bus.default_baudrate)
-        ids_models = bus.broadcast_ping() or {}
+        ids_models = M.scan_ids(bus)
     finally:
         try:
             bus.disconnect(disable_torque=False)
@@ -2525,15 +2502,15 @@ class MotorSetupSession:
             self.lock.release()
 
     def _write_locked(self, bus, name, target):
-        baud, cur_id = bus._find_single_motor(name)     # 보드레이트 전부 훑어 모터 1개 탐색
+        baud, cur_id = M.find_single_motor(bus, name)     # 보드레이트 전부 훑어 모터 1개 탐색
         bus.set_baudrate(baud)
-        ids = bus.broadcast_ping() or {}
+        ids = M.scan_ids(bus)
         if len(ids) > 1:
             raise RuntimeError(f"모터가 {len(ids)}개 응답합니다 (ID {sorted(ids)}) — "
                                f"'{name}' 모터 하나만 보드에 연결하세요")
         bus.setup_motor(name, initial_baudrate=baud, initial_id=cur_id)
         bus.set_baudrate(bus.default_baudrate)
-        after = bus.broadcast_ping() or {}
+        after = M.scan_ids(bus)
         if target not in after:
             raise RuntimeError(f"ID {target} 기록 후 응답이 없습니다 — 전원/배선 확인 후 다시 시도")
         self.done.append({"name": name, "id": target, "from_id": int(cur_id), "baud": int(baud)})
@@ -3503,7 +3480,7 @@ def index(request: Request, all: int = 0):
         head = (f'<p class=eyebrow>프로젝트 · {esc(pname)}</p><h2>데이터셋</h2>'
                 f'<p class=muted>{esc(pr["task"]) or "<i>태스크 설명 없음</i>"}'
                 + (f' <span class="badge b-warn">지금 환경은 {esc(cur_env)}</span>' if pr["env"] and pr["env"] != cur_env else "")
-                + (f' · <a href="/">이 프로젝트만 보기</a>' if show_all else f' · <a href="/?all=1">전체 보기</a>')
+                + (' · <a href="/">이 프로젝트만 보기</a>' if show_all else ' · <a href="/?all=1">전체 보기</a>')
                 + ' · <a href="/projects">프로젝트 목록</a></p>')
     else:
         head = ('<p class=eyebrow>전체 데이터셋</p><h2>데이터셋</h2>'

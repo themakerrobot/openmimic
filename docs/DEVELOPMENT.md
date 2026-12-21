@@ -42,6 +42,9 @@
 | `openmimic_i18n_en.json` | 영어 화면 사전 — 한국어 조각 → 영어 (한/EN 버튼) |
 | `openmimic_health.py` | 서보 상태 감시 — 시작 전 전원 점검(`power_check` 계열)과 실행 중 온도·전압·보호 플래그 감시(`HealthGuard`) |
 | `openmimic_train.py` | Windows 학습 실행기 — lerobot-train 을 그대로 돌리되 `checkpoints/last` 링크만 정션으로 (Windows 는 심볼릭 링크 권한 없음) |
+| `openmimic_motors.py` | lerobot 모터 버스의 SDK 내부 기능(에러 비트를 무시한 쓰기·포트 놓기/닫기·ID 스캔·모델 표·진단용 원시 읽기/쓰기 `RawIO`)을 모은 곳 — `main.py`·`tools_armcheck.py`·`tools_dxlcheck.py` 는 이 파일만 거칩니다. lerobot 이 모터 계층을 바꾸면 이 파일만 고칩니다 |
+| `tests/` · `pytest.ini` | pytest 시험 모음 — 아래 [테스트](#테스트) |
+| `.github/workflows/tests.yml` | GitHub Actions — Linux·Windows 에서 ruff + pytest |
 | `openmimic_platform.py` | Linux / Windows 차이를 모은 곳 — 시리얼 포트·카메라 나열과 식별자 해석, 작업 프로세스 띄우기·중지·생존 확인, 공유 폴더, OS 별 안내 문구 |
 | `plugins/lerobot_robot_bi_omx/` | 양팔 OMX 팔로워 `bi_omx_follower` (lerobot 플러그인) |
 | `plugins/lerobot_teleoperator_bi_omx/` | 양팔 OMX 리더 `bi_omx_leader` |
@@ -677,7 +680,37 @@ Intel NPU·GPU 드라이버는 설치하지 않고 점검·안내만 합니다. 
 
 ## 테스트
 
-하드웨어 없이 다음으로 검증했습니다 (스크립트는 레포에 넣지 않았습니다):
+### 자동 시험 (`tests/`, 하드웨어 없음)
+
+```bash
+pip install pytest pytest-timeout mock-serial   # mock-serial 은 Linux·macOS 만 (Windows 는 모터 시험을 건너뜀)
+python -m pytest -q                              # 전체 (Hub 접속 시험 포함)
+python -m pytest -q -m "not network"             # Hub 접속 없이
+ruff check --select F,E9 --exclude vendor .      # 이름 오류·문법 오류
+```
+
+- `tests/conftest.py` 가 `OPENMIMIC_HOME` 을 임시 폴더로 바꾸고 `HF_HUB_OFFLINE=1` 로 시작합니다 — 사용 중인 설정·데이터셋을 건드리지 않습니다.
+- 모터 시험은 lerobot 소스 트리의 `tests/mocks/mock_feetech.py`·`mock_dynamixel.py`(가상 시리얼 모터)를 `lerobot_tests` 이름으로 불러 씁니다.
+  `pip install -e` 로 설치한 lerobot 소스가 없거나 `mock-serial` 이 없으면 그 시험만 건너뜁니다.
+- JS 문법 시험은 `node` 가 있어야 돌고(`tools_jscheck.py` 한국어·영어), 없으면 건너뜁니다.
+
+| 파일 | 확인하는 것 |
+|---|---|
+| `test_motors.py` | 과부하 비트가 있어도 토크 끄기가 성공·모든 모터에 도달, 응답 없는 모터 보고, ID 스캔·포트 정리, `RawIO` |
+| `test_arm_safety.py` | 연결·롤아웃 준비의 'Goal → 토크 ON' 순서, 한 팔 실패 시 다른 팔 해제, 제어 탭 카메라 실패 시 팔 해제 |
+| `test_calibration.py` | 엔코더 경계(4095→0)를 넘는 범위, 저장 대기 중 범위 고정, 저장 재시도 |
+| `test_lerobot_cli.py` | OpenMimic 이 만드는 lerobot-train·lerobot-rollout 인자를 실제 lerobot 설정 파서(validate 포함)로 파싱 — 정책 변형별, 이어서 학습, SO·OMX × 한팔·양팔 |
+| `test_api_guards.py` | 교차 출처 POST·외부 Host 거부, 삭제 범위, 압축 해제 경로 탈출, 잘린 tar, 카메라 이름 매핑·정책 적합성 |
+| `test_routes_smoke.py` | 모든 GET 경로·잘못된 본문의 POST 경로가 5xx·Traceback 을 내지 않음 |
+| `test_hub_and_policies.py` | Hub 올리기의 낡은 파일 정리, ACT2 DINOv2 대체 가중치 로드 |
+| `test_pages_js.py` | 모든 페이지 인라인 JS 문법 (한·영) |
+
+CI(`.github/workflows/tests.yml`)는 push·PR 마다 Ubuntu 24.04 와 Windows 에서 같은 일을 합니다 — `lerobot_conda.sh` 의 `LEROBOT_COMMIT` 을
+그대로 받아 CPU torch(`<2.12`)로 설치하고 ruff → pytest. 실제 팔·카메라·NPU/GPU 는 CI 로 확인할 수 없으므로 아래 수동 점검이 계속 필요합니다.
+
+### 수동·과거 점검
+
+하드웨어 없이 다음으로 검증했습니다 (아래 스크립트는 레포에 넣지 않았습니다):
 아래의 '가상 팔' 은 시험용 에뮬레이터 또는 예전 판의 가상 장치입니다 — 지금 판의 화면에는 가상 장치 기능이 없습니다.
 
 - STS3215 / Dynamixel X(Protocol 2.0) **에뮬레이터**(시험용 — 레포에는 넣지 않음) + 실제 lerobot 버스 — 진단, 캘리브레이션(범위·공장값·가져오기),

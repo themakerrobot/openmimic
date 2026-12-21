@@ -30,6 +30,7 @@ import statistics
 import sys
 import time
 
+import openmimic_motors as M
 import openmimic_platform as P
 import tools_armcheck as AC
 from tools_armcheck import FAIL, INFO, NOISE_FAIL, NOISE_WARN, TEMP_REL_WARN, TEMP_WARN_C, WARN, JOINTS
@@ -55,54 +56,37 @@ ALERT_BIT = 0x80
 
 
 class BusIO:
-    """lerobot DynamixelMotorsBus 를 얇게 감쌉니다. 모든 호출이 (값, 에러바이트)를 돌려주고 예외를 던지지 않습니다."""
+    """lerobot Dynamixel 버스를 얇게 감쌉니다. 모든 호출이 (값, 에러바이트)를 돌려주고 예외를 던지지 않습니다
+    (openmimic_motors.RawIO)."""
 
     def __init__(self, port: str, role: str = "follower"):
         from lerobot.motors import Motor, MotorNormMode
         from lerobot.motors.dynamixel import DynamixelMotorsBus
-        from lerobot.motors.motors_bus import get_address
 
         self.role = role if role in MOTORS else "follower"
         spec = MOTORS[self.role]
         self.ids = {n: spec[n][0] for n in JOINTS}
         self.models = {n: spec[n][1] for n in JOINTS}
-        self._get_address = get_address
         self.bus = DynamixelMotorsBus(
             P.resolve_serial_port(port), {n: Motor(i, m, MotorNormMode.RANGE_M100_100) for n, (i, m) in spec.items()})
         self.bus.connect(handshake=False)
-        self.model_numbers = {n: self.bus.model_number_table[m] for n, m in self.models.items()}
+        self.model_numbers = {n: M.model_number(self.bus, m) for n, m in self.models.items()}
+        self.io = M.RawIO(self.bus, "xl330-m288")
 
     def close(self):
-        try:
-            self.bus.port_handler.closePort()
-        except Exception:
-            pass
-
-    def _addr(self, name):
-        return self._get_address(self.bus.model_ctrl_table, "xl330-m288", name)
+        self.io.close()
 
     def ping(self, id_):
-        model, comm, err = self.bus.packet_handler.ping(self.bus.port_handler, id_)
-        return (model if self.bus._is_comm_success(comm) else None), err
+        return self.io.ping(id_)
 
     def scan(self):
-        try:
-            return self.bus.broadcast_ping() or {}
-        except Exception:
-            return None
+        return self.io.scan()
 
     def read(self, id_, name):
-        addr, n = self._addr(name)
-        v, comm, err = self.bus._read(addr, n, id_, raise_on_error=False)
-        if not self.bus._is_comm_success(comm):
-            return None, 0
-        return self.bus._decode_sign(name, {id_: v})[id_], err
+        return self.io.read(id_, name)
 
     def write(self, id_, name, value):
-        addr, n = self._addr(name)
-        v = self.bus._encode_sign(name, {id_: int(value)})[id_]
-        comm, err = self.bus._write(addr, n, id_, v, raise_on_error=False)
-        return self.bus._is_comm_success(comm), err
+        return self.io.write(id_, name, value)
 
 
 def new_report(io):
