@@ -6,6 +6,7 @@
 # `from __future__ import annotations` 를 쓰지 않습니다: parser.wrap 이 타입 주석에서 설정 클래스를 읽습니다.
 import json
 import sys
+from dataclasses import dataclass
 
 import numpy as np
 import pytest
@@ -14,6 +15,7 @@ import lerobot.scripts.lerobot_rollout  # noqa: F401  (CLI 와 같게 로봇 · 
 import lerobot.scripts.lerobot_train  # noqa: F401  (CLI 와 같게 정책 설정 클래스를 등록)
 from lerobot.configs import parser
 from lerobot.configs.train import TrainPipelineConfig
+from lerobot.robots import RobotConfig
 from lerobot.rollout.configs import RolloutConfig
 from lerobot.utils.import_utils import register_third_party_plugins
 
@@ -93,7 +95,10 @@ def test_train_argv_smolvla_parses(main_mod, dataset, tmp_path, monkeypatch):
     pytest.importorskip("transformers")
     argv = _train_argv(main_mod, "smolvla", dataset, [], tmp_path)
     monkeypatch.setattr(sys, "argv", argv)
+    # conftest 의 HF_HUB_OFFLINE=1 은 huggingface_hub 가 import 때 상수로 읽어 둡니다 — 환경 변수만 지워서는 안 풀립니다
+    import huggingface_hub.constants as hc
     monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
+    monkeypatch.setattr(hc, "HF_HUB_OFFLINE", False)
     cfg = _parse_train()
     cfg._resolve_pretrained_from_cli()       # --policy.path 는 lerobot 이 validate() 에서 불러옵니다
     assert cfg.policy.type == "smolvla"
@@ -181,3 +186,71 @@ def test_rollout_argv_parses(main_mod, robot_setup, act_ckpt, monkeypatch):
     else:
         assert cfg.robot.left_arm_config.max_relative_target == 10.0
         assert cfg.robot.right_arm_config.port == "/dev/ttyACM2"
+
+
+def _parse_replay_cfg(main_mod, monkeypatch, argv):
+    from lerobot.scripts.lerobot_replay import ReplayConfig
+    got = {}
+
+    @parser.wrap()
+    def _p(cfg: ReplayConfig):
+        got["cfg"] = cfg
+
+    monkeypatch.setattr(sys, "argv", ["openmimic-replay", *argv])
+    _p()
+    return got["cfg"]
+
+
+@pytest.mark.parametrize("robot_setup", list(ROBOT_SETUPS), indirect=True)
+def test_replay_argv_parses(main_mod, robot_setup, dataset, monkeypatch):
+    """api_replay 의 인자 — 카메라는 빼고(팔만), 데이터셋·에피소드를 lerobot ReplayConfig 가 받습니다."""
+    import openmimic_rollout as R
+    monkeypatch.setattr(main_mod.P, "resolve_serial_port", lambda p: p)
+    monkeypatch.setattr(main_mod.P, "resolve_camera", lambda v: (v, None))
+    argv = (["--openmimic.run_dir=/nonexistent", "--openmimic.mode=replay", "--openmimic.speed=0.5"]
+            + main_mod.robot_cli_args(cameras=False)
+            + ["--dataset.repo_id=local/cli_ds", f"--dataset.root={dataset}", "--dataset.episode=1"])
+    lw, rest = R._pop_opts(argv, "--openmimic.")
+    assert lw["mode"] == "replay"
+    cfg = _parse_replay_cfg(main_mod, monkeypatch, rest)
+    assert cfg.dataset.episode == 1 and str(cfg.dataset.root) == str(dataset)
+    if robot_setup.endswith("single"):
+        assert cfg.robot.cameras == {} and cfg.robot.max_relative_target == 10.0
+    else:
+        assert cfg.robot.cameras == {} and cfg.robot.left_arm_config.cameras == {}
+        assert cfg.robot.right_arm_config.cameras == {}
+
+
+@dataclass
+class _RobotOnly:
+    robot: RobotConfig
+
+
+@parser.wrap()
+def _parse_robot(cfg: _RobotOnly) -> _RobotOnly:
+    return cfg
+
+
+@pytest.mark.parametrize("robot_setup", ["so101_single", "omx_bimanual"], indirect=True)
+def test_rollout_camera_rotation(main_mod, robot_setup, monkeypatch):
+    """90° 회전 카메라는 lerobot 에 회전 뒤 크기(480x640)와 rotation=90 으로 넘어갑니다 — 카메라는 640x480 으로 열림."""
+    from lerobot.cameras.configs import Cv2Rotation
+    monkeypatch.setattr(main_mod.P, "resolve_serial_port", lambda p: p)
+    monkeypatch.setattr(main_mod.P, "resolve_camera", lambda v: (v, None))
+    monkeypatch.setitem(main_mod.CFG["cameras"]["top"], "rotation", 90)
+    monkeypatch.setattr(sys, "argv", ["x", *main_mod.robot_cli_args()])
+    top = _parse_robot().robot.cameras["top"]
+    assert (top.width, top.height) == (480, 640)
+    assert Cv2Rotation(top.rotation) == Cv2Rotation.ROTATE_90
+    assert main_mod.cam_out_wh(main_mod.CFG["cameras"]["top"]) == (480, 640)
+
+
+@pytest.mark.parametrize("task", ["pick: place", "집기 #1, 놓기", "[1, 2]", "yes", '"quoted"', "a\\b"])
+def test_rollout_task_text_survives_parser(main_mod, act_ckpt, monkeypatch, task):
+    """태스크 설명은 사람이 쓴 글입니다 — lerobot(draccus)은 값을 YAML 로 읽어 'a: b' 는 사전, 'yes' 는 참/거짓,
+    '#' 뒤는 주석이 됩니다. main.cli_str 로 감싸 그대로 전달되는지 봅니다."""
+    argv = ["x", f"--policy.path={act_ckpt}", "--robot.type=so101_follower", "--robot.port=/dev/null",
+            "--robot.cameras={}", "--strategy.type=base", "--duration=3", "--fps=30",
+            f"--task={main_mod.cli_str(task)}"]
+    monkeypatch.setattr(sys, "argv", argv)
+    assert _parse_rollout().task == task

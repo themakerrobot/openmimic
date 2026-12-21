@@ -133,6 +133,10 @@
   공용 카메라 이름이 팔 카메라 원래 이름과 같으면 lerobot 이 거부하므로 저장 때 막습니다
 - `max_relative_target` — lerobot 상대 이동 제한. Control·수집·롤아웃 공통. 켜면 `send_action` 마다 위치를 한 번 더 읽습니다
 - `arms[].view` — 3D 화면 배치 전용 (제어·데이터와 무관)
+- 카메라 `rotation` — `0 | 90 | 180 | -90` (lerobot `Cv2Rotation` 값, 90 = 시계 방향). 없으면 0. `width`/`height` 는 카메라가 내는 **원본** 해상도이고,
+  lerobot 의 `width`/`height` 는 회전 **뒤** 크기라 90°/270° 면 바꿔 넘깁니다(`cam_size_kw` · `cam_out_wh`) — 안 바꾸면 lerobot 이 세로 해상도로
+  카메라를 열려다 실패합니다. 제어 미리보기·수집·롤아웃·재생이 모두 같은 함수를 거치고, 데이터셋 영상·정책 입력·적합성 검사(`policy_fit`·
+  `ov_shape_problem`)는 회전 뒤 크기로 봅니다. 셋업 썸네일은 원본 프레임을 CSS 로만 돌려 보여 줍니다
 
 ## 포트 지정 — by-id / by-path
 
@@ -372,6 +376,9 @@ worker ↔ 웹은 파일로 통신합니다 (`/dev/shm/openmimic/<jid>/`): `stat
 - 양팔 이미지 기록 스레드 수는 관측 키로 셉니다 (`robot.cameras` 는 `wrist` 이름이 겹쳐 적게 셈)
 - 일시정지는 지원하지 않습니다 — v3.0 은 등간격 타임스탬프 전제
 - 대기 중 2초마다 루프를 끊고 온도를 읽습니다 (반이중 버스라 녹화 루프와 동시에 읽으면 안 됨)
+- **리셋 시간**(`spec.reset_time_s`, 0~600 초): 0 이면 위와 같고, 0 보다 크면 두 번째 대기부터 `status.auto=true`·`t0`·`phase_len` 을 써서
+  화면이 남은 초를 보이고, 시간이 지나면 `s` 를 누른 것처럼 녹화를 시작합니다. 대기 조각은 남은 시간만큼 줄여(`min(READY_CHUNK_S, 남은 시간)`) 늦지 않게 끝냅니다.
+  `p` 는 그 대기에서만 자동 시작을 끄고(`exit_early` 로 조각을 깨워 바로 반영), 다음 저장 뒤에는 다시 켜집니다. 첫 에피소드는 늘 직접 시작합니다
 
 ## 팔 불량 점검 판정 근거
 
@@ -481,6 +488,22 @@ OpenMimic 쪽
   작업 id·엔진·환경을 같이 남깁니다. 끝난 실행도 `/rollout?job=<jid>` 로 다시 열어 기록할 수 있습니다.
 - 화면 갱신은 앞 요청이 끝난 뒤 다음 요청(0.5 s) — 서버가 느려도 요청이 쌓이지 않고, 늦게 온 옛 응답은 버립니다.
 
+### 에피소드 재생 (`openmimic_rollout.py --openmimic.mode=replay`)
+
+데이터셋 리뷰의 **팔로 재생**. lerobot-replay 와 같은 일(에피소드 `action` → `send_action`, 데이터셋 fps × 속도 0.25/0.5/1)을 롤아웃 실행기 안에서
+`replay_main()` 으로 합니다 — lerobot-replay 를 그대로 쓰지 않는 이유는 첫 `action` 을 바로 보내(현재 자세와 멀면 팔이 한 번에 튐) 끝나면
+그 자리에서 토크를 풀고(팔이 떨어짐), 중지·서보 이상 처리가 없기 때문입니다.
+
+- 연결은 롤아웃과 같은 `wrap_robot`(`_prepare_bus` → `_goal_before_torque` → `HealthGuard`). 카메라는 열지 않습니다(`robot_cli_args(cameras=False)`).
+  `max_relative_target` 은 설정값 그대로 걸립니다
+- 순서: 현재 자세 기억 → 첫 프레임 자세까지 직선 보간으로 천천히(`MOVE_UNITS_PER_S` 40 단위/초, 1.5~6 초) → 프레임 재생 → 시작 자세로 천천히 → 토크 해제
+- **중지**(작업 '중지' = SIGINT): 재생을 끊고 시작 자세로 돌아간 뒤 해제. 복귀 중 한 번 더 중지면 곧바로 해제
+- **E-STOP**: `POST /api/replay/estop/<jid>` 가 `<run_dir>/cmd` 에 `estop` 을 쓰고, 실행기가 매 프레임 확인해 복귀 없이 곧바로 해제(신호는 '중지' 몫)
+- 서보 이상(`HealthGuard`)은 `shutdown_event` 로 받아 복귀 없이 해제하고 오류로 끝냅니다
+- 토크를 푼 뒤에 `status.phase=done|error` 를 씁니다 — 화면이 끝을 보면 팔은 이미 힘이 빠진 상태
+- 시작 전 점검(`_replay_check` · `api_replay`): 에피소드 범위, `robot_type`(기종·한팔/양팔), `action` 차원, 팔로워 포트·캘리브레이션, 양팔 OMX 플러그인,
+  전원 점검. 작업 종류 `replay` 는 `ARM_JOB_KINDS` 에 들어 수집·실행·제어와 팔을 같이 잡지 않습니다
+
 ## 모델·데이터셋 내보내기/가져오기, 이어서 학습, 정책
 
 - **내보내기** `GET /api/model/download?ckpt=` — `pretrained_model` 만(학습 상태 제외), tar 안 경로를 `<run>/checkpoints/<step>/pretrained_model`
@@ -589,6 +612,15 @@ X-VLA·MolmoAct2·pi0 계열·GR00T 등 CUDA 전용 대형 모델은 Intel PC �
 - **리뷰**: 재생 속도(영상 `playbackRate` + 벽시계 보정), `,` `.` 한 프레임.
 - **패키지 설치 버튼** `/api/install/<정책>`: `lerobot[extra]` 대신 그 extra 의 패키지만(e40b58a pyproject 범위) 설치 — 소스 설치가 아닌 환경에서
   PyPI 의 다른 lerobot 이 덮어쓰지 않게. torch·torchvision 은 `-c` 제약 파일로 지금 버전 고정. 끝나면 `importlib.invalidate_caches()` 로 재시작 없이 반영.
+- **데이터셋 편집**(작업 종류 `dsedit`, `lerobot-edit-dataset`):
+  - 태스크 설명 바꾸기(`POST /api/dataset/tasks/<ds>`, `modify_tasks`): lerobot 은 제자리에서 고치고 백업을 남기지 않아 OpenMimic 이 먼저
+    `<ds>_old` 로 백업합니다 — 고쳐지는 `meta/`·`data/` 는 복사, 읽기만 하는 `videos/` 는 하드링크(안 되면 복사). `<ds>_old` 가 이 데이터셋의
+    백업(`openmimic_dsmeta.json` 의 `backup_of`)이 아니면 거부합니다(에피소드 삭제와 같은 규칙)
+  - 합치기(`POST /api/dataset/merge`, `merge`): 원본은 그대로 두고 새 데이터셋을 만듭니다. lerobot `validate_all_metadata` 와 같은 기준
+    (fps · robot_type · 특징의 dtype/shape/names)으로 먼저 거르고(`_merge_sig`), `--operation.roots` 의 원본들도 `job_uses_dataset` 이 사용 중으로 봅니다
+  - 마무리 안 된·v3.0 이 아닌·사용 중인 데이터셋은 거부
+- **CLI 문자열 값**(`cli_str`): draccus 는 `--key=value` 의 값을 YAML 로 읽어 `a: b` 는 사전, `yes` 는 참, ` #` 뒤는 주석이 됩니다.
+  태스크 설명처럼 사람이 쓴 글은 JSON 문자열로 감싸 넘깁니다(롤아웃 `--task`, `modify_tasks` 의 `new_task`·`episode_tasks`, 합치기 목록)
 - **카메라 FOURCC**: `fourcc: MJPG|YUYV` (선택). Control 미리보기·수집 worker·롤아웃 CLI 모두 전달하고, 안 정했으면 아예 넘기지 않아 예전과 같습니다.
 
 ## 화면 구조 — 탭·첫 실행·막힘 안내
@@ -699,11 +731,14 @@ ruff check --select F,E9 --exclude vendor .      # 이름 오류·문법 오류
 | `test_motors.py` | 과부하 비트가 있어도 토크 끄기가 성공·모든 모터에 도달, 응답 없는 모터 보고, ID 스캔·포트 정리, `RawIO` |
 | `test_arm_safety.py` | 연결·롤아웃 준비의 'Goal → 토크 ON' 순서, 한 팔 실패 시 다른 팔 해제, 제어 탭 카메라 실패 시 팔 해제 |
 | `test_calibration.py` | 엔코더 경계(4095→0)를 넘는 범위, 저장 대기 중 범위 고정, 저장 재시도 |
-| `test_lerobot_cli.py` | OpenMimic 이 만드는 lerobot-train·lerobot-rollout 인자를 실제 lerobot 설정 파서(validate 포함)로 파싱 — 정책 변형별, 이어서 학습, SO·OMX × 한팔·양팔 |
+| `test_lerobot_cli.py` | OpenMimic 이 만드는 lerobot-train·lerobot-rollout·재생 인자를 실제 lerobot 설정 파서(validate 포함)로 파싱 — 정책 변형별, 이어서 학습, SO·OMX × 한팔·양팔, 카메라 회전, 특수문자 태스크 설명 |
 | `test_api_guards.py` | 교차 출처 POST·외부 Host 거부, 삭제 범위, 압축 해제 경로 탈출, 잘린 tar, 카메라 이름 매핑·정책 적합성 |
 | `test_routes_smoke.py` | 모든 GET 경로·잘못된 본문의 POST 경로가 5xx·Traceback 을 내지 않음 |
 | `test_hub_and_policies.py` | Hub 올리기의 낡은 파일 정리, ACT2 DINOv2 대체 가중치 로드 |
 | `test_pages_js.py` | 모든 페이지 인라인 JS 문법 (한·영) |
+| `test_replay.py` | 에피소드 재생 — 첫 자세까지 천천히·프레임 순서·시작 자세 복귀, 중지·E-STOP·서보 이상 때 복귀 여부, 시작 전 거부 |
+| `test_record_worker.py` | 수집 worker 상태 기계 — 리셋 시간 자동 시작·멈춤(`p`), 0 이면 직접 시작 |
+| `test_dataset_edit.py` | 태스크 설명 바꾸기(한 에피소드·백업·하드링크), 합치기(구성 다른 데이터셋 거부·결과 에피소드 수) — 실제 `lerobot-edit-dataset` |
 
 CI(`.github/workflows/tests.yml`)는 push·PR 마다 Ubuntu 24.04 와 Windows 에서 같은 일을 합니다 — `lerobot_conda.sh` 의 `LEROBOT_COMMIT` 을
 그대로 받아 CPU torch(`<2.12`)로 설치하고 ruff → pytest. 실제 팔·카메라·NPU/GPU 는 CI 로 확인할 수 없으므로 아래 수동 점검이 계속 필요합니다.

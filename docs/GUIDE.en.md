@@ -62,7 +62,7 @@ The **Setup wizard** guides the first connection; this screen is for registering
 |---|---|
 | 1 · Robot model · Mode | SO-ARM101 / OMX, single / bimanual. Per-arm port · calibration id (3D placement is folded) |
 | 2 · USB serial ports | Port scan, **Port watch** to tell leader from follower. Motor ID setup and arm check are in the folded sections (2b · 2c) |
-| 3 · Cameras | Scan (thumbnails) · register, resolution · fps · format — use **MJPG** if several USB cameras on one hub drop out |
+| 3 · Cameras | Scan (thumbnails) · register, resolution · fps · format · **rotation** (camera mounted rotated) — use **MJPG** if several USB cameras on one hub drop out |
 | 4 · Other | fps, default task. The folded **Advanced** holds robot_id · max move per step (`max_relative_target`) · calibration file location |
 
 Changes take effect after **Save settings**. The folded **Advanced — manage configuration (environment) files** at the bottom is only for
@@ -96,9 +96,11 @@ Enter the collection settings and start. **Recording does not start by itself** 
 | `Space` · `→` · `s` | Start recording (while waiting) / save and next (while recording) |
 | `←` · `Backspace` · `r` | Discard and redo (while recording) |
 | `Esc` | Finish collecting |
+| `p` | Pause the auto start (during the reset time) |
 
 - **Beeps** signal start, save and the last 3 seconds, so you do not need to watch the screen
 - You can also **continue recording** into an existing dataset
+- With a **Reset time (s)**, after each episode is saved (or discarded) you get that long to put the scene back, then the next recording starts automatically (the seconds left are shown, with beeps for the last 3). The first episode is started by hand; **Pause auto start** if you need more time. 0 keeps the manual start every time
 - With **Compress video while recording** (on by default), saving an episode finishes almost immediately. Video is saved as H.264, which keeps the CPU load low (resuming an older AV1 dataset keeps AV1). Episodes with dropped frames (CPU could not keep up) are discarded
 - The screen shows the actual **collect rate** (e.g. `29.8 / 30 Hz`) and warns when it is below the target — then the recorded time runs faster than real time
 - If a camera cannot keep up with the target fps, the same frames are saved repeatedly, so a **Camera frame rate is low** warning appears with the camera name
@@ -113,6 +115,11 @@ The home screen. The **Getting started** guide at the top shows the remaining st
 Click a name to open the review screen — all cameras played on one clock, 3D playback and joint graphs.
 
 - ← / → episode, Space play, **, / .** one frame, **X** mark bad → delete in bulk (edited in place; the original is backed up to `<name>_old`)
+- **Replay on arm** — sends the actions of the selected episode to the follower again so you can check the recording on the real arm (0.25× · 0.5× · 1×).
+  It moves slowly to the first pose before starting and back to the start pose at the end, and stops if the servo monitor sees a problem. **Stop** returns to the
+  start pose and then releases torque; **E-STOP** releases torque where it is (support the arm). The leader arm is not used
+- **Edit task** — change the task description of all episodes or of this episode (the original is backed up to `<name>_old`)
+- **Merge datasets** — pick datasets with the same fps, robot, cameras and joints and make one new dataset (the originals are kept)
 - The **⋯** at the end of a row has review · download · delete. Click the red **Not finalized · Repair** to repair an interrupted dataset. **Import** from another device is in the folded section below the list
 
 | List | Review |

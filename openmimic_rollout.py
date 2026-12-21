@@ -6,6 +6,11 @@
                           [--ov.device=NPU --ov.precision=fp16 --ov.fps=30]
                           <lerobot-rollout 인자 그대로...>
 
+  python openmimic_rollout.py --openmimic.run_dir=<RUN_DIR/jid> --openmimic.mode=replay [--openmimic.speed=0.5]
+                          --robot.* --dataset.repo_id=local/<이름> --dataset.root=<폴더> --dataset.episode=<번호>
+    데이터셋 에피소드의 action 을 팔로워로 다시 보냅니다 (replay_main). 연결 순서·서보 감시·토크 해제는 롤아웃과 같고,
+    시작 전에 첫 프레임 자세로, 끝난 뒤 시작 자세로 천천히 옮깁니다. <run_dir>/cmd 에 estop 을 쓰면 곧바로 토크를 풉니다.
+
   출력 (OpenMimic 수집 worker 와 같은 규칙, 원자적 교체):
     <run_dir>/status.json     phase · 경과 · 관절 실측(obs)/명령(act) · 추론 ms · 제어 Hz
     <run_dir>/cam_<이름>.jpg  카메라 미리보기
@@ -269,6 +274,8 @@ def main(argv=None):
         return 0
     P.forward_break_to_sigint()         # Windows 작업 탭 '중지'(CTRL_BREAK) = SIGINT 와 같은 정리 경로
     lw, rest = _pop_opts(argv, "--openmimic.")
+    if lw.get("mode") == "replay":
+        return replay_main(rest, lw)
     ov_opts, rest = _pop_opts(rest, "--ov.")
     engine = (lw.get("engine") or ("ov" if ov_opts else "torch")).lower()
     run_dir = lw.get("run_dir")
@@ -303,6 +310,127 @@ def main(argv=None):
     _ov_summary(ov_eng)
     if mon:
         mon.stop("done")
+    return 0
+
+
+# ----------------------------- 에피소드 재생 (replay) ------------------------------
+# lerobot-replay 와 같은 일(데이터셋 action → send_action, 데이터셋 fps)을 하되 OpenMimic 안전 장치를 겁니다:
+#   연결 순서(_prepare_bus · _goal_before_torque) · 서보 상태 감시 · max_relative_target(설정값 그대로) ·
+#   첫 프레임까지 천천히 이동(lerobot 은 바로 첫 action 을 보내 팔이 한 번에 튐) · 끝나거나 '중지' 면 시작 자세로 천천히 복귀 ·
+#   E-STOP(cmd 파일)·서보 이상이면 복귀 없이 곧바로 토크 해제.
+MOVE_UNITS_PER_S = 40.0      # 천천히 이동 속도 (관절 단위/초 — SO 는 도, 그리퍼는 0~100)
+MOVE_MIN_S, MOVE_MAX_S = 1.5, 6.0
+
+
+class _Estop(Exception):
+    pass
+
+
+def _cmd_estop(rd):
+    try:
+        return "estop" in (Path(rd) / "cmd").read_text()
+    except OSError:
+        return False
+
+
+def _pos(obs, keys):
+    return {k: float(obs[k]) for k in keys if k in obs}
+
+
+def _move_to(robot, target, mon, phase, ev, rd, fps=30):
+    """지금 자세 → target 까지 직선 보간으로 천천히 보냅니다. ev(서보 이상)·E-STOP 이면 _Estop."""
+    cur = _pos(robot.get_observation(), target)
+    if not cur:
+        return
+    d = max(abs(target[k] - cur[k]) for k in cur)
+    n = max(1, int(min(MOVE_MAX_S, max(MOVE_MIN_S, d / MOVE_UNITS_PER_S)) * fps))
+    mon.set(phase=phase)
+    for i in range(1, n + 1):
+        t0 = time.perf_counter()
+        if ev.is_set() or _cmd_estop(rd):
+            raise _Estop()
+        a = i / n
+        robot.send_action({k: cur[k] + (target[k] - cur[k]) * a for k in cur})
+        robot.get_observation()
+        time.sleep(max(0.0, 1.0 / fps - (time.perf_counter() - t0)))
+
+
+def replay_main(rest, lw):
+    rd = lw.get("run_dir")
+    if not rd:
+        raise SystemExit("--openmimic.run_dir 가 필요합니다")
+    try:
+        speed = min(1.0, max(0.1, float(lw.get("speed") or 1.0)))
+    except ValueError:
+        raise SystemExit("--openmimic.speed 는 0.1~1.0") from None
+    mon = Monitor(rd, engine="replay")
+    ev = threading.Event()
+    mon.shutdown_event = ev                 # 서보 이상 → 이 이벤트 (신호를 쓰지 않음 — '중지' 와 겹치지 않게)
+    robot = None
+    end = ("error", "중단됨")
+    try:
+        _answer_calibration_prompt()
+        from lerobot.configs import parser
+        from lerobot.datasets import LeRobotDataset
+        from lerobot.robots import make_robot_from_config
+        from lerobot.scripts.lerobot_replay import ReplayConfig
+        from lerobot.utils.constants import ACTION
+        from lerobot.utils.import_utils import register_third_party_plugins
+        register_third_party_plugins()
+        got = {}
+
+        @parser.wrap()
+        def _parse(cfg: ReplayConfig):
+            got["cfg"] = cfg
+
+        sys.argv = ["openmimic-replay"] + rest
+        _parse()
+        cfg = got["cfg"]
+        ds = LeRobotDataset(cfg.dataset.repo_id, root=cfg.dataset.root, episodes=[cfg.dataset.episode])
+        names = list(ds.features[ACTION]["names"])
+        actions = ds.select_columns(ACTION)
+        total, fps = ds.num_frames, ds.fps
+        mon.set(ep=cfg.dataset.episode, total=total, frame=0, speed=speed, ds_fps=fps)
+        robot = mon.wrap_robot(make_robot_from_config(cfg.robot))
+        robot.connect()
+        if not set(names) <= set(robot.action_features):
+            raise RuntimeError(f"데이터셋 관절 {names} 이 지금 팔({sorted(robot.action_features)})과 다릅니다")
+        start = _pos(robot.get_observation(), names)
+        stopped = False
+        try:
+            first = actions[0][ACTION]
+            _move_to(robot, {n: float(first[i]) for i, n in enumerate(names)}, mon, "approach", ev, rd)
+            mon.set(phase="running", run_t0=time.time())
+            period = 1.0 / (fps * speed)
+            for idx in range(total):
+                t0 = time.perf_counter()
+                if ev.is_set() or _cmd_estop(rd):
+                    raise _Estop()
+                a = actions[idx][ACTION]
+                robot.get_observation()
+                robot.send_action({n: float(a[i]) for i, n in enumerate(names)})
+                mon.set(frame=idx + 1)
+                time.sleep(max(0.0, period - (time.perf_counter() - t0)))
+        except KeyboardInterrupt:
+            stopped = True                  # '중지' — 시작 자세로 돌아간 뒤 풉니다
+        try:
+            _move_to(robot, start, mon, "returning", ev, rd)
+        except KeyboardInterrupt:
+            say("[openmimic] 복귀 중 다시 중지 — 곧바로 토크를 풉니다")
+        end = ("done", "중지됨" if stopped else "")
+    except _Estop:
+        why = mon.status.get("health_stop")
+        say(f"[openmimic] {'서보 상태 이상' if why else 'E-STOP'} — 복귀 없이 토크를 풉니다" + (f": {why}" if why else ""))
+        end = ("error", f"서보 상태 이상: {why}") if why else ("done", "E-STOP")
+    except BaseException as e:
+        normal = isinstance(e, KeyboardInterrupt) or (isinstance(e, SystemExit) and not e.code)
+        end = ("done", "") if normal else ("error", f"{type(e).__name__}: {e}"[:300])
+        if not normal:
+            raise
+    finally:
+        mon.set(phase="releasing")
+        _release(robot if robot is not None else mon.robot)
+        mon.stop(*end)          # 토크를 푼 뒤에 '끝' 으로 — 화면이 끝을 보면 팔은 이미 힘이 빠진 상태
     return 0
 
 

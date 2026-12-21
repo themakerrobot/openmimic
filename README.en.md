@@ -47,7 +47,7 @@ Start OpenMimic on the PC the arms are plugged into, then open it from a laptop 
 - **Train where you like** — your PC's Intel integrated GPU, an NVIDIA GPU or a Jetson Thor. If that takes too long, rent a Hugging Face cloud GPU (HF Jobs)
   by the hour just for that (from $0.40/h for a T4, shown on the training screen — only then is the dataset uploaded to a private repo in your account).
 - **Safety for the arms** — a power check before starting blocks swapped adapters, and servo temperature and voltage are watched during a run with automatic stop.
-- **Good data** — actual collect rate on screen, episode review with synced cameras · 3D · joint plots, bulk delete of bad episodes, repair of broken datasets.
+- **Good data** — actual collect rate on screen, episode review with synced cameras · 3D · joint plots, bulk delete of bad episodes, episode replay on the real arm, dataset merge · task description edit, repair of broken datasets.
 - **Real-world success rate** — press S / F during a run to compare checkpoints by success rate.
 - **한/EN** — switch the screen language right from the ☰ menu.
 

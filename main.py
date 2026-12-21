@@ -559,7 +559,8 @@ NAV_EN = {"셋업": "Setup", "캘리브레이션": "Calibration", "제어": "Con
           "정책": "Policy", "배치": "Batch", "step 수": "Steps", "녹화": "Recording",
           # 큰 탭·하위 탭
           "데이터": "Data", "포트·카메라": "Ports & cameras", "새 학습": "New training", "셋업 마법사": "Setup wizard",
-          "끝남": "Done", "실행 중": "Running", "전체화면": "Fullscreen", "현재값": "Current"}
+          "끝남": "Done", "실행 중": "Running", "전체화면": "Fullscreen", "현재값": "Current",
+          "재생": "Replay", "데이터셋 편집": "Dataset edit", "회전": "Rotation"}
 _NAV_RE = re.compile(r'(<span class=(?:tl|jobk)[^>]*>|<h2>|<b class=gsname>|<th[^>]*>|<p class=eyebrow>|<label class=f>'
                      r'|<a class=btnlink [^>]*>|<a href="/[^"]*">)'
                      r'([^<]+?)( ?</span>| ?</h2>| ?</b>| ?</th>| ?</p>| <| ?</a>)')
@@ -1167,6 +1168,12 @@ def ep_video_segments(df, ep):
 
 
 # ----------------------------- lerobot CLI 인자 생성 --------------------------
+def cli_str(v):
+    """사람이 쓴 글(태스크 설명 등)을 lerobot CLI 값으로. draccus 는 값을 YAML 로 읽어 'a: b' 는 사전, 'yes' 는 참/거짓,
+    ' #' 뒤는 주석으로 바꿉니다 — JSON 문자열(큰따옴표·이스케이프)은 YAML 에서도 같은 문자열이라 그대로 전달됩니다."""
+    return json.dumps(str(v))
+
+
 def _cam_cli(specs):
     """draccus 가 파싱하는 카메라 dict 리터럴 (셸을 안 거치므로 따옴표 없음)."""
     items = []
@@ -1174,8 +1181,11 @@ def _cam_cli(specs):
         idx, backend = P.resolve_camera(s["index_or_path"])
         idx = idx if isinstance(idx, int) else str(idx)
         fc = cam_fourcc(s)
+        w, h = cam_out_wh(s)
+        r = cam_rotation(s)
         items.append(f"{name}: {{type: opencv, index_or_path: {idx}, "
-                     f"width: {int(s['width'])}, height: {int(s['height'])}, fps: {int(s['fps'])}"
+                     f"width: {w}, height: {h}, fps: {int(s['fps'])}"
+                     + (f", rotation: {r}" if r else "")
                      + (f", fourcc: {fc}" if fc else "") + (f", backend: {backend}" if backend is not None else "")
                      + "}")
     return "{" + ", ".join(items) + "}"
@@ -1377,9 +1387,11 @@ def mrt_value(v):
     return None
 
 
-def robot_cli_args():
+def robot_cli_args(cameras=True):
     """lerobot CLI(rollout) 용 --robot.* 인자. 기종·한팔/양팔에 따라 type 이 정해집니다
-    (so101_follower / bi_so_follower / omx_follower / bi_omx_follower)."""
+    (so101_follower / bi_so_follower / omx_follower / bi_omx_follower).
+    cameras=False 는 에피소드 재생 — 카메라 없이 팔만 (카메라를 열다 실패할 일이 없고, 시작이 빠릅니다)."""
+    cam = _cam_cli if cameras else (lambda _specs: "{}")
     _need_ports("follower")
     k = kind()
     # Control·Collect 와 같은 안전 제한을 롤아웃에도 겁니다 (정책 출력이 튀면 한 스텝 이동량을 자름)
@@ -1389,10 +1401,10 @@ def robot_cli_args():
         args = [f"--robot.type={k['cli']['bi_follower']}",
                 f"--robot.id={bimanual_base_id('follower')}",
                 f"--robot.left_arm_config.port={P.resolve_serial_port(L['follower_port'])}",
-                f"--robot.left_arm_config.cameras={_cam_cli(L['cameras'])}",
+                f"--robot.left_arm_config.cameras={cam(L['cameras'])}",
                 f"--robot.right_arm_config.port={P.resolve_serial_port(R['follower_port'])}",
-                f"--robot.right_arm_config.cameras={_cam_cli(R['cameras'])}",
-                f"--robot.cameras={_cam_cli(CFG['cameras'])}"]
+                f"--robot.right_arm_config.cameras={cam(R['cameras'])}",
+                f"--robot.cameras={cam(CFG['cameras'])}"]
         if mrt is not None:
             args += [f"--robot.left_arm_config.max_relative_target={mrt}",
                      f"--robot.right_arm_config.max_relative_target={mrt}"]
@@ -1403,7 +1415,7 @@ def robot_cli_args():
     args = [f"--robot.type={k['cli']['follower']}",
             f"--robot.port={P.resolve_serial_port(arm['follower_port'])}",
             f"--robot.id={arm['follower_id']}",
-            f"--robot.cameras={_cam_cli(cams)}"]
+            f"--robot.cameras={cam(cams)}"]
     if mrt is not None:
         args.append(f"--robot.max_relative_target={mrt}")
     return args
@@ -1492,6 +1504,12 @@ def job_uses_dataset(j, ds):
             return True
         if k in ("--dataset.root", "--root", "--new_root") and v and os.path.realpath(v) == root:
             return True
+        if k == "--operation.roots" and v:          # 합치기의 원본들
+            try:
+                if any(os.path.realpath(r) == root for r in json.loads(v)):
+                    return True
+            except (ValueError, TypeError):
+                pass
         # 에피소드 삭제(제자리 편집)는 원본을 <이름>_old 로 옮겨 놓고 거기서 읽습니다 — 그 폴더도 쓰는 중
         if j.get("kind") == "delete" and k == "--root" and v and os.path.realpath(v + "_old") == root:
             return True
@@ -2171,7 +2189,7 @@ class CamStreamer:
                 idx = idx if isinstance(idx, int) else Path(str(idx))
                 cam = OpenCVCamera(OpenCVCameraConfig(
                     index_or_path=idx, fps=int(spec["fps"]), **cam_backend_kw(backend),
-                    width=int(spec["width"]), height=int(spec["height"]),
+                    **cam_size_kw(spec),
                     color_mode="bgr",   # imencode 가 BGR 을 기대 — 변환 한 번 아낍니다
                     **cam_fourcc_kw(spec),
                 ))
@@ -2808,6 +2826,9 @@ class VerifySession:
 VERIFY = VerifySession()
 
 
+ARM_JOB_KINDS = ("record", "rollout", "replay")     # 팔로워(시리얼)를 잡는 작업 종류
+
+
 def busy_with(kinds):
     for j in jobs_index():
         if j["alive"] and j["kind"] in kinds:
@@ -2831,12 +2852,12 @@ def robot_busy(control=True):
         return {"id": "arm-check (로봇 › 포트·카메라)", "kind": "setup", "alive": True}
     if VERIFY.active:
         return {"id": "verify (셋업 마법사)", "kind": "setup", "alive": True}
-    return busy_with(("record", "rollout"))
+    return busy_with(ARM_JOB_KINDS)
 
 
 def gpu_or_loop_busy():
     """학습 시작을 막아야 하는 작업 (Control 수동 제어는 학습과 동시 가능). 패키지 설치 중이면 반쯤 깔린 모듈을 읽으므로 같이 막습니다"""
-    return busy_with(("record", "rollout", "train", "install"))
+    return busy_with((*ARM_JOB_KINDS, "train", "install"))
 
 
 def busy_warn_html(busy, what, scope="all"):
@@ -3108,9 +3129,9 @@ def setup_needed_html():
 
 
 # 상단 작업 표시에 쓰는 작업 종류 이름 (영어 화면은 사전의 <span class=jobk>…</span> 항목으로 바뀝니다)
-JOB_KIND_LABEL = {"record": "수집", "train": "학습", "cloudtrain": "클라우드 학습", "rollout": "실행", "control": "제어",
+JOB_KIND_LABEL = {"record": "수집", "train": "학습", "cloudtrain": "클라우드 학습", "rollout": "실행", "replay": "재생", "control": "제어",
                   "setup": "포트 감시", "hub": "허브", "install": "설치", "ovconvert": "OpenVINO 변환",
-                  "repair": "복구", "delete": "삭제"}
+                  "repair": "복구", "delete": "삭제", "dsedit": "데이터셋 편집"}
 
 
 def row_menu(items):
@@ -3638,7 +3659,7 @@ def api_download_dataset(ds: str):
         return JSONResponse({"error": "meta/info.json 이 없습니다 — 데이터셋 폴더가 아님"}, status_code=400)
     # 수집 중인 데이터셋은 tar 를 뜨는 동안 파일이 계속 자라 무결성이 깨집니다.
     rec = dataset_busy(ds)
-    if rec and rec.get("kind") in ("record", "delete", "repair"):
+    if rec and rec.get("kind") in ("record", "delete", "repair", "dsedit"):
         return JSONResponse({"error": f"{rec['id']} 가 이 데이터셋을 쓰는 중 — 끝난 뒤 받으세요"},
                             status_code=409)
     ver = str(info.get("codebase_version", "unknown")).replace("/", "_")
@@ -3854,6 +3875,150 @@ def api_delete(ds: str):
     return {"ok": True, "job": jid}
 
 
+# ----------------------------- 데이터셋 편집: 태스크 설명 · 합치기 -----------------
+def _old_backup_ok(ds):
+    """<ds>_old 를 새 백업으로 바꿔도 되는지 — OpenMimic 이 만든 이 데이터셋의 백업이거나 없을 때만 (삭제와 같은 규칙)."""
+    old = DATA_ROOT / f"{ds}_old"
+    return not old.exists() or load_dsmeta().get(f"{ds}_old", {}).get("backup_of") == ds
+
+
+def _backup_old(ds):
+    """lerobot modify_tasks 는 제자리에서 고치고 백업을 남기지 않습니다 — 먼저 <ds>_old 로 백업합니다.
+    고쳐지는 meta/·data/ 는 복사하고, 읽기만 하는 영상(videos/)은 하드링크로 (수 GB 를 다시 쓰지 않게, 안 되면 복사)."""
+    src, old = DATA_ROOT / ds, DATA_ROOT / f"{ds}_old"
+    tmp = DATA_ROOT / f".{ds}_old.tmp"
+    for d in (tmp,):
+        if d.exists():
+            P.remove_dir(d)
+
+    def link_or_copy(a, b):
+        try:
+            os.link(a, b)
+        except OSError:
+            shutil.copy2(a, b)
+
+    for sub in sorted(src.iterdir()):
+        dst = tmp / sub.name
+        if sub.is_dir():
+            shutil.copytree(sub, dst, copy_function=link_or_copy if sub.name == "videos" else shutil.copy2)
+        else:
+            tmp.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(sub, dst)
+    if old.exists():
+        P.remove_dir(old)
+    os.replace(tmp, old)
+    meta = load_dsmeta()
+    meta[f"{ds}_old"] = {"backup_of": ds, "env": meta.get(ds, {}).get("env", ""), "created": time.strftime("%Y-%m-%d %H:%M")}
+    save_dsmeta(meta)
+
+
+def _ds_edit_check(ds):
+    if not safe_name(ds) or not (DATA_ROOT / ds / "meta/info.json").is_file():
+        return "데이터셋 없음"
+    j = dataset_busy(ds)
+    if j:
+        return f"실행 중인 작업({j['id']})이 이 데이터셋을 사용 중"
+    if load_json(DATA_ROOT / ds / "meta/info.json", {}).get("codebase_version") != "v3.0":
+        return "v3.0 데이터셋만 편집할 수 있습니다"
+    if dataset_unfinalized(ds):
+        return "마무리 안 된 데이터셋입니다 — 데이터셋 탭에서 복구부터 하세요"
+    return ""
+
+
+@app.post("/api/dataset/tasks/{ds}")
+async def api_dataset_tasks(ds: str, req: Request):
+    """태스크 설명 바꾸기 — episodes 를 주면 그 에피소드만, 없으면 전체. 원본은 <ds>_old 로 백업."""
+    b = await jbody(req)
+    err = _ds_edit_check(ds)
+    if err:
+        return JSONResponse({"error": err}, status_code=400)
+    task = bstr(b, "task").strip()
+    if not task or len(task) > 500 or "\n" in task or "\r" in task:
+        return JSONResponse({"error": "태스크 설명은 한 줄, 500자 이하"}, status_code=400)
+    total = int(load_json(DATA_ROOT / ds / "meta/info.json", {}).get("total_episodes") or 0)
+    eps = b.get("episodes")
+    if eps is not None:
+        if (not isinstance(eps, list) or not eps
+                or any(not isinstance(e, int) or isinstance(e, bool) or not 0 <= e < total for e in eps)):
+            return JSONResponse({"error": f"에피소드 번호가 잘못됐습니다 (0~{total - 1})"}, status_code=400)
+    if not _old_backup_ok(ds):
+        return JSONResponse({"error": f"{ds}_old 라는 데이터셋이 따로 있습니다 — 백업이 그 폴더를 덮어쓰므로 먼저 이름을 바꾸세요"},
+                            status_code=400)
+    try:
+        await asyncio.to_thread(_backup_old, ds)
+    except OSError as e:
+        return JSONResponse({"error": f"백업 실패 — 바꾸지 않았습니다: {e}"}, status_code=500)
+    # draccus 는 값을 YAML 로 읽습니다 — JSON(ASCII 이스케이프)은 YAML 이라 따옴표·쉼표·한글이 그대로 들어갑니다
+    op = ([f"--operation.episode_tasks={json.dumps({str(e): task for e in sorted(set(eps))})}"] if eps is not None
+          else [f"--operation.new_task={cli_str(task)}"])
+    argv = ["lerobot-edit-dataset", f"--repo_id=local/{ds}", f"--root={DATA_ROOT / ds}",
+            "--operation.type=modify_tasks"] + op
+    try:
+        jid = start_job("dsedit", argv)
+    except JobStartError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return {"ok": True, "job": jid, "backup": f"{ds}_old"}
+
+
+def _merge_sig(info):
+    """합칠 수 있는지 가르는 값 — lerobot validate_all_metadata 와 같은 기준(fps · robot_type · 특징의 dtype/shape/names)."""
+    feats = info.get("features") or {}
+    return (info.get("fps"), info.get("robot_type"),
+            {k: (f.get("dtype"), list(f.get("shape") or []), f.get("names")) for k, f in feats.items() if isinstance(f, dict)})
+
+
+@app.get("/api/dataset/merge_candidates/{ds}")
+def api_merge_candidates(ds: str):
+    if not safe_name(ds) or not (DATA_ROOT / ds / "meta/info.json").is_file():
+        return JSONResponse({"error": "데이터셋 없음"}, status_code=404)
+    me = _merge_sig(load_json(DATA_ROOT / ds / "meta/info.json", {}))
+    out = []
+    for d in list_datasets():
+        if d["name"] == ds or d["version"] != "v3.0":
+            continue
+        ok = _merge_sig(load_json(DATA_ROOT / d["name"] / "meta/info.json", {})) == me
+        out.append({"name": d["name"], "episodes": d["episodes"], "ok": ok,
+                    "why": "" if ok else "fps·기종·카메라·관절 구성이 다름"})
+    return {"candidates": out}
+
+
+@app.post("/api/dataset/merge")
+async def api_dataset_merge(req: Request):
+    """여러 데이터셋을 새 데이터셋 하나로 — 원본은 그대로 둡니다."""
+    b = await jbody(req)
+    srcs, name = b.get("sources"), bstr(b, "name").strip()
+    if not isinstance(srcs, list) or len(srcs) < 2 or len(set(srcs)) != len(srcs):
+        return JSONResponse({"error": "합칠 데이터셋을 2개 이상 고르세요"}, status_code=400)
+    for d in srcs:
+        err = _ds_edit_check(d) if isinstance(d, str) else "잘못된 이름"
+        if err:
+            return JSONResponse({"error": f"{d}: {err}"}, status_code=400)
+    sigs = [_merge_sig(load_json(DATA_ROOT / d / "meta/info.json", {})) for d in srcs]
+    bad = [d for d, sg in zip(srcs, sigs) if sg != sigs[0]]
+    if bad:
+        return JSONResponse({"error": f"{srcs[0]} 과 fps·기종·카메라·관절 구성이 다릅니다: {', '.join(bad)}"}, status_code=400)
+    if not safe_name(name) or name.endswith("_old"):
+        return JSONResponse({"error": "새 데이터셋 이름은 영문/숫자/._- 만 (_old 로 끝나지 않게)"}, status_code=400)
+    if (DATA_ROOT / name).exists():
+        return JSONResponse({"error": f"이미 있는 이름: {name}"}, status_code=400)
+    argv = ["lerobot-edit-dataset", f"--new_repo_id=local/{name}", f"--new_root={DATA_ROOT / name}",
+            "--operation.type=merge",
+            f"--operation.repo_ids={json.dumps([f'local/{d}' for d in srcs])}",
+            f"--operation.roots={json.dumps([str(DATA_ROOT / d) for d in srcs])}"]
+    try:
+        jid = start_job("dsedit", argv)
+    except JobStartError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    meta = load_dsmeta()
+    meta[name] = {"env": meta.get(srcs[0], {}).get("env", ""), "created": time.strftime("%Y-%m-%d %H:%M"),
+                  "merged_from": srcs}
+    save_dsmeta(meta)
+    pname, _ = active_project()
+    if pname:
+        assign_to_project("datasets", name, pname)
+    return {"ok": True, "job": jid, "name": name}
+
+
 # ----------------------------- 페이지: 수집 (Collect) ------------------------
 @app.get("/collect", response_class=HTMLResponse)
 def collect_page(resume: str = ""):
@@ -3897,6 +4062,7 @@ def collect_page(resume: str = ""):
         <select id=resume_ds>{resume_opts}</select></label>
       <label class=f>목표 에피소드 수 <input id=neps value=50 size=5></label>
       <label class=f>에피소드 최대(초) <input id=ept value=30 size=5></label>
+      <label class=f title="0 이면 매번 녹화 시작을 누릅니다. 0 보다 크면 에피소드를 저장(또는 버림)한 뒤 이 시간 동안 대기하며 물체·자세를 되돌리고, 다음 녹화를 자동으로 시작합니다">리셋 시간(초, 0 은 직접 시작) <input id=rst value=0 size=4></label>
       <label class=f style="flex:1;min-width:260px">태스크 설명
         <input id=task value="{esc(task0)}"></label>
       <button class=primary id=bstart onclick="startRec(this)" {'' if ports_configured() and not busy else 'disabled'}>수집 시작</button>
@@ -3937,6 +4103,7 @@ def collect_page(resume: str = ""):
         resume_ds:document.getElementById('resume_ds')?.value||'',
         num_episodes:document.getElementById('neps').value,
         episode_time_s:document.getElementById('ept').value,
+        reset_time_s:document.getElementById('rst').value,
         streaming_encoding:document.getElementById('stream').checked,
         task:document.getElementById('task').value}};
       const r=await fetch('/api/record',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(b)}});
@@ -4020,6 +4187,7 @@ async def api_record(req: Request):
     task = (b.get("task") or CFG["default_task"]).strip()
     neps = _clamp_int(b.get("num_episodes"), 50, 1, 100000)
     ept = _clamp_int(b.get("episode_time_s"), 30, 1, 3600)
+    rst = _clamp_int(b.get("reset_time_s"), 0, 0, 600)
     try:
         _need_ports("follower")
         _need_ports("leader")
@@ -4073,7 +4241,7 @@ async def api_record(req: Request):
         resume = False
     spec = {"robot": robot_key(), "mode": CFG["mode"], "arms": json.loads(json.dumps(CFG["arms"])),
             "cameras": json.loads(json.dumps(CFG["cameras"])), "fps": int(CFG["fps"]),
-            "task": task, "num_episodes": neps, "episode_time_s": ept,
+            "task": task, "num_episodes": neps, "episode_time_s": ept, "reset_time_s": rst,
             "repo_id": f"local/{name}", "root": str(DATA_ROOT / name), "resume": resume,
             "streaming_encoding": bool(b.get("streaming_encoding", CFG.get("streaming_encoding", P.STREAMING_ENCODING_DEFAULT))),
             "max_relative_target": mrt_value(CFG.get("max_relative_target"))}
@@ -4103,7 +4271,7 @@ def api_record_status(jid: str):
 
 @app.post("/api/sendkey/{jid}/{key}")
 def api_sendkey(jid: str, key: str):
-    if key not in ("s", "n", "r", "q"):
+    if key not in ("s", "n", "r", "q", "p"):
         return JSONResponse({"error": "허용되지 않은 키"}, status_code=400)
     ok = send_cmd(jid, key)
     return {"ok": ok} if ok else JSONResponse({"error": "키 전달 실패"}, status_code=400)
@@ -4222,8 +4390,9 @@ def policy_fit(rel):
                 warns.append(f"정책의 카메라 칸 '{cam}' 는 비워 두고 실행합니다 (학습 때도 비어 있던 칸이면 문제없습니다)")
             elif spec is None:
                 errs.append(f"정책이 카메라 '{cam}' 를 씁니다 — 지금 셋업에 없습니다 (있는 것: {', '.join(CAM_SPECS) or '없음'})")
-            elif ptype not in RESIZING_POLICIES and len(shape) == 3 and [int(spec["height"]), int(spec["width"])] != shape[1:]:
-                warns.append(f"카메라 '{cam}' 해상도 {spec['width']}x{spec['height']} ≠ 학습 {shape[2]}x{shape[1]}")
+            elif ptype not in RESIZING_POLICIES and len(shape) == 3 and list(cam_out_wh(spec))[::-1] != shape[1:]:
+                w, h = cam_out_wh(spec)
+                warns.append(f"카메라 '{cam}' 해상도 {w}x{h}{' (회전 뒤)' if cam_rotation(spec) else ''} ≠ 학습 {shape[2]}x{shape[1]}")
         elif key == "observation.state" and shape and not pads:
             if shape[0] != want:
                 errs.append(f"정책의 관절 수 {shape[0]}개 ≠ 지금 구성 {want}개 ({'양팔' if BIMANUAL else '한팔'}) — "
@@ -4275,7 +4444,7 @@ def ov_shape_problem(rel):
     NPU 는 정적 shape 라 해상도가 다르면 첫 추론에서 멈춥니다."""
     meta = openmimic_ov.load_meta(OUT_ROOT / rel) or {}
     pre = "observation.images."
-    have = {pre + n: [1, 3, int(s["height"]), int(s["width"])] for n, s in CAM_SPECS.items()}
+    have = {pre + n: [1, 3, *cam_out_wh(s)[::-1]] for n, s in CAM_SPECS.items()}
     for i in meta.get("inputs", []):
         if not i["name"].startswith(pre):
             continue
@@ -6075,7 +6244,7 @@ async def api_rollout(req: Request):
     def _argv():
         return (head + [f"--policy.path={ck}"] + robot_cli_args()
                 + ([f"--rename_map={json.dumps(rollout_rename_map(rel)[0])}"] if rollout_rename_map(rel)[0] else [])
-                + ["--strategy.type=base", f"--duration={dur}", f"--task={task}",
+                + ["--strategy.type=base", f"--duration={dur}", f"--task={cli_str(task)}",
                    f"--fps={CFG['fps']}"])
     try:
         # 스레드에서 — Windows 는 포트·카메라 해석이 장치 목록을 새로 읽느라 수 초 걸릴 수 있어 서버 전체가 멈추지 않게
@@ -6093,6 +6262,120 @@ async def api_rollout(req: Request):
     except JobStartError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
     return {"ok": True, "job": jid, "warn": pwarn}
+
+
+# ----------------------------- 에피소드 재생 (replay) -----------------------------
+# 데이터셋 에피소드의 action 을 팔로워로 다시 보냅니다 — 실행기(openmimic_rollout.py --openmimic.mode=replay)가
+# 연결 순서·서보 감시·천천히 접근/복귀·E-STOP 을 맡습니다. 롤아웃과 같은 시작 전 점검(캘리브레이션·전원)을 거칩니다.
+def _replay_check(ds, ep):
+    """(에피소드 수, 오류) — 팔을 움직이기 전에 거를 수 있는 것."""
+    if not safe_name(ds) or not (DATA_ROOT / ds / "meta/info.json").is_file():
+        return 0, "데이터셋 없음"
+    info = load_json(DATA_ROOT / ds / "meta/info.json", {})
+    n = int(info.get("total_episodes") or 0)
+    if not isinstance(ep, int) or isinstance(ep, bool) or not 0 <= ep < n:
+        return n, f"에피소드 번호가 범위 밖입니다 (0~{n - 1})"
+    rt = info.get("robot_type", "")
+    if not robot_type_ok(rt):
+        return n, f"이 데이터셋은 {rt} 로 수집됨 — 현재 모드({robot_name()})와 다릅니다"
+    act = (info.get("features") or {}).get("action") or {}
+    want = len(CTL_JOINTS) * len(SIDES)
+    if list(act.get("shape") or []) != [want]:
+        return n, f"데이터셋 관절 수 {(act.get('shape') or ['?'])[0]}개 ≠ 지금 구성 {want}개 ({'양팔' if BIMANUAL else '한팔'})"
+    return n, ""
+
+
+@app.post("/api/replay")
+async def api_replay(req: Request):
+    busy = exclusive_busy()
+    if busy:
+        return JSONResponse({"error": f"{busy['id']} 실행 중 — 종료 후 시작하세요"}, status_code=400)
+    b = await jbody(req)
+    ds, ep = bstr(b, "ds"), b.get("ep")
+    _, err = _replay_check(ds, ep)
+    if err:
+        return JSONResponse({"error": err}, status_code=400)
+    speed = b.get("speed", 1.0)
+    if speed not in (0.25, 0.5, 1, 1.0):
+        return JSONResponse({"error": "속도는 0.25 · 0.5 · 1 중 하나"}, status_code=400)
+    try:
+        _need_ports("follower")
+        if BIMANUAL:
+            bimanual_base_id("follower")
+    except (NotImplementedError, ValueError) as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    missing = [f"{side}/follower" for side, roles in calib_status().items()
+               if not roles.get("follower", {}).get("ok")]
+    if missing:
+        return JSONResponse({"error": "캘리브레이션 없음: " + ", ".join(missing) + " — 캘리브레이션 탭에서 먼저"},
+                            status_code=400)
+    miss = plugin_missing() if BIMANUAL else []
+    if miss:
+        return JSONResponse({"error": "양팔 OMX 플러그인이 설치돼 있지 않습니다 — 터미널에서: "
+                                      "pip install --no-deps " + " ".join(f"-e plugins/{m}" for m in miss)},
+                            status_code=400)
+
+    def _argv():
+        return ([sys.executable, str(ROLLOUT_PY), f"--openmimic.run_dir={RUN_DIR}/{{jid}}",
+                 "--openmimic.mode=replay", f"--openmimic.speed={float(speed)}"]
+                + robot_cli_args(cameras=False)
+                + [f"--dataset.repo_id=local/{ds}", f"--dataset.root={DATA_ROOT / ds}", f"--dataset.episode={ep}"])
+    try:
+        argv = await asyncio.to_thread(_argv)
+    except (NotImplementedError, ValueError, OSError) as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    pbad, pwarn = await asyncio.to_thread(power_preflight, ("follower",))
+    if pbad:
+        return JSONResponse({"error": "전원 점검 실패 — 시작하지 않았습니다\n\n" + "\n".join(pbad + pwarn)}, status_code=400)
+    busy = exclusive_busy()
+    if busy:
+        return JSONResponse({"error": f"{busy['id']} 실행 중 — 종료 후 시작하세요"}, status_code=400)
+    try:
+        jid = start_job("replay", argv)
+    except JobStartError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return {"ok": True, "job": jid, "warn": pwarn}
+
+
+def _replay_job(jid):
+    if not safe_name(jid):
+        return None
+    j = load_json(JOB_DIR / f"{jid}.json", {})
+    return j if j.get("kind") == "replay" else None
+
+
+@app.get("/api/replay/status")
+def api_replay_status(jid: str = ""):
+    """jid 를 비우면 돌고 있는 재생 작업 (다른 브라우저·새로 고침 뒤에도 이어서 보도록)."""
+    if not jid:
+        j = next((x for x in jobs_index() if x["kind"] == "replay" and x["alive"]), None)
+        if j is None:
+            return {"alive": False, "job": ""}
+        jid = j["id"]
+    j = _replay_job(jid)
+    if j is None:
+        return JSONResponse({"error": "재생 작업이 아닙니다"}, status_code=404)
+    alive = job_alive(j)
+    st = load_json(run_dir(jid) / "status.json", {})
+    if not alive and st.get("phase") not in ("done", "error"):
+        st["phase"] = "ended"
+    argv = j.get("argv") or []
+    arg = lambda k: next((a.split("=", 1)[1] for a in argv if a.startswith(k + "=")), "")    # noqa: E731
+    tail = log_tail(jid)
+    hint = failure_hint(tail) if not alive and st.get("phase") in ("error", "ended") else ""
+    return {"alive": alive, "job": jid, "status": st, "ds": arg("--dataset.repo_id")[len("local/"):],
+            "ep": arg("--dataset.episode"), "tail": tail[-1500:], "hint": hint}
+
+
+@app.post("/api/replay/estop/{jid}")
+def api_replay_estop(jid: str):
+    """복귀 없이 곧바로 토크 해제 — 실행기가 매 프레임 cmd 파일을 봅니다 (신호는 '중지' = 시작 자세 복귀)."""
+    j = _replay_job(jid)
+    if j is None or not job_alive(j):
+        return JSONResponse({"error": "돌고 있는 재생 작업이 없습니다"}, status_code=400)
+    with open(run_dir(jid) / "cmd", "a", encoding="utf-8") as f:
+        f.write("estop\n")
+    return {"ok": True}
 
 
 @app.post("/api/delete_checkpoint")
@@ -6558,7 +6841,7 @@ async def ws_control(sock: WebSocket):
     # 시작 요청들(포트 점검·캘리브레이션·확인 등)과 같은 관문을 지나야 — 그쪽이 포트를 여는 중에 제어 탭이 같은 포트를 열지 않게
     async with _START_GATE:
         busy_msg, code = "", ""
-        if (busy_with(("record", "rollout")) or WATCH.on or CALIB.active or MOTORSETUP.active
+        if (busy_with(ARM_JOB_KINDS) or WATCH.on or CALIB.active or MOTORSETUP.active
                 or ARMCHECK.active or VERIFY.active):
             busy_msg = "수집·실행·셋업·캘리브레이션 중 — 제어 불가"
         elif CTL_OWNER is not None:
@@ -6885,6 +7168,9 @@ def _validate_cam(name, spec, seen):
             return f"카메라 {name} 의 {k} 값이 잘못됨"
     if spec.get("fourcc") not in (None, "", *CAM_FOURCCS):
         return f"카메라 {name} 의 FOURCC 는 {', '.join(CAM_FOURCCS)} 중 하나"
+    r = spec.get("rotation", 0)
+    if isinstance(r, bool) or r not in CAM_ROTATIONS:
+        return f"카메라 {name} 의 회전은 0, 90, 180, -90 중 하나"
     return None
 
 
@@ -6902,6 +7188,29 @@ def cam_fourcc_kw(spec):
     """정했을 때만 넘깁니다 — 지정 안 한 카메라는 예전과 똑같이 만들어집니다."""
     f = cam_fourcc(spec)
     return {"fourcc": f} if f else {}
+
+
+# 카메라 회전 — lerobot Cv2Rotation 값 그대로 (90 = 시계 방향, -90 = 반시계). 설정의 width/height 는 카메라가 내는 원본 해상도이고,
+# lerobot 의 width/height 는 회전 '뒤' 크기라 90°/270° 면 바꿔서 넘깁니다 (안 바꾸면 lerobot 이 세로 해상도로 카메라를 열려다 실패).
+CAM_ROTATIONS = (0, 90, 180, -90)
+
+
+def cam_rotation(spec):
+    r = (spec or {}).get("rotation", 0)
+    return r if r in CAM_ROTATIONS and not isinstance(r, bool) else 0
+
+
+def cam_out_wh(spec):
+    """회전 뒤 영상 크기 (w, h) — 데이터셋·정책 입력에 들어가는 크기."""
+    w, h = int(spec["width"]), int(spec["height"])
+    return (h, w) if cam_rotation(spec) in (90, -90) else (w, h)
+
+
+def cam_size_kw(spec):
+    """lerobot OpenCVCameraConfig 의 width·height(회전 뒤)와 rotation. 회전이 없으면 예전과 똑같은 인자."""
+    w, h = cam_out_wh(spec)
+    r = cam_rotation(spec)
+    return {"width": w, "height": h, **({"rotation": r} if r else {})}
 
 
 def cam_backend_kw(backend):
@@ -7017,7 +7326,7 @@ def api_setup_ports():
 @app.get("/api/setup/cameras")
 def api_setup_cameras():
     # 제어 탭은 팔을 먼저 연결하고(약 1초) 카메라를 엽니다 — 그 사이(CTL_OWNER 만 잡힌 상태)에 스캔이 카메라를 잡으면 제어 탭이 못 엽니다
-    if CAMS.on or CTL_OWNER is not None or busy_with(("record", "rollout")):
+    if CAMS.on or CTL_OWNER is not None or busy_with(ARM_JOB_KINDS):
         return JSONResponse({"error": "카메라 사용 중 — 제어 탭·수집·실행을 먼저 종료하세요"}, status_code=400)
     return {"cameras": list_video_devices()}
 
@@ -7882,6 +8191,10 @@ REVIEW_HTML = """
 .epc canvas{width:100%;aspect-ratio:4/3;display:block;background:#0b0e12}
 .epc .row{display:flex;gap:8px;align-items:center;padding:6px 8px;font-size:12px}
 @media(max-width:900px){ .rv{grid-template-columns:1fr} .eplist{max-height:none;flex-direction:row;overflow-x:auto} .epc{width:190px} }
+#rpbar{display:none;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--line);background:rgba(217,161,59,.08)}
+#rpbar .bar{flex:1;min-width:120px;height:6px;background:var(--surface2);border-radius:3px;overflow:hidden}
+#rpbar .bar i{display:block;height:100%;width:0;background:var(--warn)}
+button.estop{background:#4a2020;border-color:var(--bad);color:#ffc9c9;font-family:var(--mono);font-weight:600}
 </style>
 <div class=rvwrap>
 <div class=rvhead>
@@ -7890,10 +8203,13 @@ REVIEW_HTML = """
   <span id=chips></span>
   <span style="flex:1"></span>
   <button id=b_add title="이 데이터셋에 이어서 수집">에피소드 추가</button>
+  <button id=b_task title="태스크 설명(언어 지시)을 바꿉니다 — SmolVLA 처럼 태스크 설명을 쓰는 정책에 영향">태스크 수정</button>
+  <button id=b_merge title="fps·기종·카메라·관절 구성이 같은 다른 데이터셋과 합쳐 새 데이터셋을 만듭니다 (원본은 그대로)">데이터셋 합치기</button>
   <button id=b_ren>이름 변경</button>
   <a class=btnlink id=b_dl title="LeRobotDataset v3.0 폴더를 그대로 tar 로">다운로드</a>
   <button class=danger id=b_delm style="display:none"></button>
 </div>
+<div class=card id=edpanel style="display:none;margin-bottom:12px"></div>
 <div class=rv>
   <div class=player>
     <div class=pline>
@@ -7901,6 +8217,16 @@ REVIEW_HTML = """
       <span id=eptask class=muted></span><span id=epflags></span>
       <label class=tiny style="margin-left:auto;display:flex;gap:6px;align-items:center;cursor:pointer">
         <input type=checkbox id=epbad> 불량 (X)</label>
+      <select id=rpspeed title="팔로 재생 속도 — 수집 때보다 느리게 돌려 확인할 수 있습니다">
+        <option value=0.25>0.25×</option><option value=0.5 selected>0.5×</option><option value=1>1×</option></select>
+      <button id=b_replay title="이 에피소드의 명령(action)을 팔로워로 다시 보냅니다 — 수집이 제대로 됐는지 실제 팔로 확인">팔로 재생</button>
+    </div>
+    <div id=rpbar>
+      <b class=mono id=rpep></b><span id=rpph></span><span class=bar><i id=rpfill></i></span><span class=mono id=rpn></span>
+      <span id=rphl class=tiny></span>
+      <button id=b_rpstop title="시작 자세로 천천히 돌아간 뒤 토크를 풉니다">중지</button>
+      <button class=estop id=b_rpestop title="그 자리에서 곧바로 토크를 풉니다 — 팔이 떨어질 수 있으니 받치세요">E-STOP</button>
+      <a class=tiny id=rplog href="#">로그</a>
     </div>
     <div class=vgrid id=vgrid></div>
     <div id=v3d style="display:none"></div>
@@ -8098,6 +8424,107 @@ function drawCursor(c){
   g.setTransform(1,0,0,1,0,0);
 }
 
+/* ---------- 팔로 재생 ---------- */
+const RP={jid:'',t:0};
+const RP_PH={loading:'준비 중',connecting:'팔 연결 중',approach:'첫 자세로 천천히 이동',running:'재생 중',
+  returning:'시작 자세로 천천히 복귀',releasing:'토크 해제 중',done:'재생 끝',error:'오류',ended:'재생 끝남'};
+async function replayStart(){
+  const e=INFO.episodes[IDX]; if(!e) return;
+  if(!confirm('E'+e.ep+' 를 팔로워로 재생합니다 ('+$('rpspeed').value+'×).\\n\\n'
+    +'팔이 수집 때 움직임을 그대로 따라갑니다 — 팔 주변을 비우세요. 리더 팔은 쓰지 않습니다. '
+    +'시작 전에 첫 자세로, 끝나면 시작 자세로 천천히 이동합니다.\\n\\n'
+    +'중지 = 시작 자세로 돌아간 뒤 토크 해제 · E-STOP = 그 자리에서 토크 해제 (팔이 떨어질 수 있으니 손으로 받치세요)')) return;
+  $('b_replay').disabled=true;
+  const r=await jpost('/api/replay',{ds:DS,ep:e.ep,speed:parseFloat($('rpspeed').value)});
+  $('b_replay').disabled=false;
+  if(r.error){ alert(r.error); return; }
+  if(r.warn&&r.warn.length) alert(r.warn.join('\\n'));
+  RP.jid=r.job; rpPoll();
+}
+async function rpPoll(){
+  clearTimeout(RP.t);
+  let d;
+  try{ d=await jget('/api/replay/status'+(RP.jid?'?jid='+encodeURIComponent(RP.jid):'')); }
+  catch(e){ RP.t=setTimeout(rpPoll,1000); return; }
+  if(d.error||!d.job){ $('rpbar').style.display='none'; return; }
+  RP.jid=d.job;
+  const st=d.status||{}, mine=d.ds===DS;
+  $('rpbar').style.display='flex';
+  $('rpep').textContent=(mine?'':d.ds+' ')+'E'+d.ep;
+  let ph=RP_PH[st.phase]||st.phase||'준비 중';
+  if(!d.alive && st.err) ph+=' — '+st.err;
+  if(!d.alive && d.hint) ph+=' — '+d.hint;
+  $('rpph').textContent=ph;
+  const tot=st.total||0, fr=st.frame||0;
+  $('rpfill').style.width=(tot?Math.round(fr/tot*100):0)+'%';
+  $('rpn').textContent=tot?fr+' / '+tot:'';
+  const h=st.health||{};
+  $('rphl').textContent=st.health_stop?('서보 이상: '+st.health_stop):(h.msgs&&h.msgs.length?h.msgs[0][1]||'':'');
+  $('rphl').style.color=st.health_stop?'var(--bad)':'var(--warn)';
+  $('rplog').href='/jobs/'+encodeURIComponent(d.job);
+  $('b_rpstop').style.display=$('b_rpestop').style.display=d.alive?'':'none';
+  $('b_replay').disabled=!!d.alive;
+  if(d.alive) RP.t=setTimeout(rpPoll,300);
+}
+$('b_replay').onclick=replayStart;
+$('b_rpstop').onclick=async()=>{ if(RP.jid) await jpost('/api/kill/'+encodeURIComponent(RP.jid)); rpPoll(); };
+$('b_rpestop').onclick=async()=>{
+  if(!RP.jid) return;
+  const r=await jpost('/api/replay/estop/'+encodeURIComponent(RP.jid));
+  if(r.error) alert(r.error);
+  rpPoll();
+};
+
+/* ---------- 태스크 수정 · 합치기 ---------- */
+function edClose(){ $('edpanel').style.display='none'; $('edpanel').innerHTML=''; }
+$('b_task').onclick=()=>{
+  const P=$('edpanel'), e=INFO.episodes[IDX];
+  if(P.dataset.kind==='task' && P.style.display!=='none'){ edClose(); P.dataset.kind=''; return; }
+  P.dataset.kind='task'; P.style.display='';
+  P.innerHTML='<div class=formgrid><label class=f style="flex:1;min-width:260px">새 태스크 설명 <input id=ed_task></label>'
+    +'<label class=f>적용 <select id=ed_scope><option value=all>모든 에피소드</option>'
+    +'<option value=one>이 에피소드만 (E'+(e?e.ep:'-')+')</option></select></label>'
+    +'<button class=primary id=ed_go>태스크 바꾸기</button><button id=ed_x>닫기</button></div>'
+    +'<p class=muted style="margin:6px 0 0">원본 백업 위치: <span class=mono>'+E(DS)+'_old</span> '
+    +'(영상은 복사하지 않고 링크 · 이미 이 데이터셋의 백업이 있으면 새 백업으로 바뀜)</p>';
+  $('ed_task').value=(e&&e.task)||'';
+  $('ed_x').onclick=edClose;
+  $('ed_go').onclick=async()=>{
+    const t=$('ed_task').value.trim(); if(!t){ alert('태스크 설명을 넣으세요'); return; }
+    const b={task:t}; if($('ed_scope').value==='one'&&e) b.episodes=[e.ep];
+    $('ed_go').disabled=true;
+    const r=await jpost('/api/dataset/tasks/'+encodeURIComponent(DS),b);
+    $('ed_go').disabled=false;
+    if(r.error){ alert(r.error); return; }
+    location.href='/jobs/'+encodeURIComponent(r.job);
+  };
+};
+$('b_merge').onclick=async()=>{
+  const P=$('edpanel');
+  if(P.dataset.kind==='merge' && P.style.display!=='none'){ edClose(); P.dataset.kind=''; return; }
+  P.dataset.kind='merge'; P.style.display=''; P.innerHTML='<p class=muted>불러오는 중…</p>';
+  const d=await jget('/api/dataset/merge_candidates/'+encodeURIComponent(DS));
+  if(d.error){ P.innerHTML='<p class="badge b-bad"></p>'; P.firstChild.textContent=d.error; return; }
+  const rows=d.candidates.map(c=>'<label style="display:block;margin:3px 0;'+(c.ok?'':'color:var(--dim)')+'">'
+    +'<input type=checkbox value="'+E(c.name)+'"'+(c.ok?'':' disabled')+'> <span class=mono>'+E(c.name)+'</span> · '+E(c.episodes)+' 에피소드'
+    +(c.ok?'':' — '+E(c.why))+'</label>').join('');
+  P.innerHTML='<p style="margin:0 0 6px"><b class=mono>'+E(DS)+'</b> 뒤에 붙일 데이터셋 (고른 순서와 관계없이 목록 순서로 붙습니다)</p>'
+    +(rows||'<p class=muted>다른 데이터셋이 없습니다</p>')
+    +'<div class=formgrid style="margin-top:8px"><label class=f>새 데이터셋 이름 <input id=mg_name size=22 value="'+E(DS)+'_merged"></label>'
+    +'<button class=primary id=mg_go>합치기 실행</button><button id=mg_x>닫기</button></div>'
+    +'<p class=muted style="margin:6px 0 0">원본 데이터셋은 그대로 두고 새 데이터셋을 만듭니다. 불량 표시는 옮겨지지 않습니다.</p>';
+  $('mg_x').onclick=edClose;
+  $('mg_go').onclick=async()=>{
+    const pick=[].slice.call(P.querySelectorAll('input[type=checkbox]:checked')).map(x=>x.value);
+    if(!pick.length){ alert('합칠 데이터셋을 고르세요'); return; }
+    $('mg_go').disabled=true;
+    const r=await jpost('/api/dataset/merge',{sources:[DS].concat(pick),name:$('mg_name').value.trim()});
+    $('mg_go').disabled=false;
+    if(r.error){ alert(r.error); return; }
+    location.href='/jobs/'+encodeURIComponent(r.job);
+  };
+};
+
 /* ---------- 동작 ---------- */
 async function toggleBad(){
   const e=INFO.episodes[IDX]; if(!e) return;
@@ -8160,6 +8587,7 @@ document.addEventListener('keydown',ev=>{
     catch(e){ console.error(e); $('v3d').style.display='none'; ARM=null; }
   }
   select(i0);
+  rpPoll();
 })();
 </script>"""
 
@@ -9368,7 +9796,8 @@ function addCam(dev,target,name){
 function renderCurCams(){
   const t=$('curcamtbl');
   t.innerHTML='<tr><th>화면</th><th>키</th><th>장치</th><th class=num>해상도</th><th class=num>fps</th>'
-    +'<th title="USB 카메라 여러 대가 한 허브에서 끊기면 MJPG">형식</th><th></th></tr>';
+    +'<th title="USB 카메라 여러 대가 한 허브에서 끊기면 MJPG">형식</th>'
+    +'<th title="카메라를 돌려 달았을 때 — 수집·학습·실행 영상이 이 방향으로 저장됩니다. 바꾸면 기존 데이터셋·모델과 해상도가 달라질 수 있습니다">회전</th><th></th></tr>';
   const ts=Date.now();
   let n=0;
   const groups=[];
@@ -9381,7 +9810,10 @@ function renderCurCams(){
       const s=obj[name];
       const tr=document.createElement('tr');
       const c0=document.createElement('td');
-      c0.appendChild(thumb(s.index_or_path, ts, '스캔 필요'));
+      const th=thumb(s.index_or_path, ts, '스캔 필요');
+      const rotCss=()=>{ th.style.transform=s.rotation?'rotate('+s.rotation+'deg)':''; };
+      rotCss();
+      c0.appendChild(th);
       const c1=document.createElement('td'); c1.className='mono'; c1.textContent=prefix+name;
       const c2=document.createElement('td'); c2.className='mono';
       c2.style.fontSize='11px'; c2.textContent=s.index_or_path;
@@ -9401,18 +9833,24 @@ function renderCurCams(){
       fs.value=s.fourcc||'';
       fs.onchange=()=>{ if(fs.value) s.fourcc=fs.value; else delete s.fourcc; dump(); dirty('카메라 형식 변경'); };
       cf.appendChild(fs);
+      const cr=document.createElement('td');
+      const rs=document.createElement('select');
+      [['0','0°'],['90','90° ↻'],['180','180°'],['-90','270° ↻']].forEach(o=>{ const op=document.createElement('option'); op.value=o[0]; op.textContent=o[1]; rs.appendChild(op); });
+      rs.value=String(s.rotation||0);
+      rs.onchange=()=>{ const v=parseInt(rs.value)||0; if(v) s.rotation=v; else delete s.rotation; rotCss(); dump(); dirty('카메라 회전 변경'); };
+      cr.appendChild(rs);
       const c5=document.createElement('td'); c5.style.textAlign='right';
       c5.appendChild(btn('삭제',()=>{ delete obj[name]; renderCurCams(); dump(); dirty('카메라 삭제'); },'danger'));
-      [c0,c1,c2,c3,c4,cf,c5].forEach(x=>tr.appendChild(x));
+      [c0,c1,c2,c3,c4,cf,cr,c5].forEach(x=>tr.appendChild(x));
       t.appendChild(tr);
     });
   });
-  if(!n) t.innerHTML+='<tr><td colspan=7 class=muted>등록된 카메라 없음 — 위에서 스캔 후 추가하세요</td></tr>';
+  if(!n) t.innerHTML+='<tr><td colspan=8 class=muted>등록된 카메라 없음 — 위에서 스캔 후 추가하세요</td></tr>';
   // 무압축(YUYV·자동)은 640x480 30fps 한 대가 약 18 MB/s — USB 2.0 하나에 두세 대면 대역폭이 모자라 프레임이 끊깁니다
   let raw=0;
   groups.forEach(g=>Object.values(g[0]).forEach(s=>{ if(s.fourcc!=='MJPG') raw++; }));
   if(n>=2 && raw){
-    const tr=document.createElement('tr'); const td=document.createElement('td'); td.colSpan=7;
+    const tr=document.createElement('tr'); const td=document.createElement('td'); td.colSpan=8;
     td.innerHTML='<span class="badge b-warn" style="white-space:normal">형식이 MJPG 가 아닌 카메라 '+raw+' / '+n+'대 — '
       +'무압축이라 여러 대면 USB 대역폭이 모자라 프레임이 끊기거나 열리지 않을 수 있습니다. 형식을 MJPG 로 바꾸고 저장하세요 (카메라가 MJPG 를 지원해야 함).</span> ';
     td.appendChild(btn('모두 MJPG 로',()=>{
@@ -10273,8 +10711,7 @@ def _cam_configs(specs):
         idx, backend = P.resolve_camera(sp["index_or_path"])
         idx = idx if isinstance(idx, int) else Path(str(idx))
         out[name] = OpenCVCameraConfig(index_or_path=idx, fps=int(sp["fps"]), **cam_fourcc_kw(sp),
-                                       **cam_backend_kw(backend),
-                                       width=int(sp["width"]), height=int(sp["height"]))
+                                       **cam_backend_kw(backend), **cam_size_kw(sp))
     return out
 
 
@@ -10446,7 +10883,7 @@ def worker_record(jid):
               "elapsed": 0.0, "err": "", "repo_id": spec.get("repo_id", ""), "cams": [],
               "temp": {}, "maxtemp": None, "last": "", "fps": int(spec.get("fps") or 0), "hz": None}
     events = {"exit_early": False, "rerecord_episode": False, "stop_recording": False}
-    ui = {"start": False}        # 대기 상태에서 '녹화 시작' 을 눌렀는지
+    ui = {"start": False, "hold": False}    # 대기 중 '녹화 시작' 을 눌렀는지 · 리셋 자동 시작을 멈췄는지
 
     def on_key(k):
         # exit_early 는 record_loop 안에서 소비되므로, 어느 단계에 있든 현재 루프를 깨웁니다.
@@ -10466,6 +10903,11 @@ def worker_record(jid):
                 return
             events["rerecord_episode"] = True
             events["exit_early"] = True
+        elif k == "p":
+            if ph != "ready" or not status.get("auto"):
+                return
+            ui["hold"] = True               # 이번 리셋만 — 다음 녹화는 직접 시작
+            events["exit_early"] = True     # 대기 조각(record_loop)을 깨워 화면에 바로 반영
         elif k == "q":
             events["stop_recording"] = True
             events["exit_early"] = True
@@ -10589,6 +11031,7 @@ def worker_record(jid):
 
         fps, task = int(spec["fps"]), spec["task"]
         ept = spec["episode_time_s"]
+        rst = int(spec.get("reset_time_s") or 0)
 
         # 서보 상태 감시 — 팔로워 버스의 온도·전압·보호 플래그를 record_loop 안(get_observation 직후)에서
         # 1초마다 읽습니다. 반이중 버스라 다른 스레드에서 읽으면 패킷이 섞이므로 반드시 루프와 같은 스레드에서.
@@ -10621,17 +11064,30 @@ def worker_record(jid):
 
         robot.get_observation = guarded_obs
 
-        def idle(last=""):
+        def idle(last="", auto=0):
             """대기(READY). 기록하지 않고 리더 팔로우만 유지합니다.
-            dataset=None 이면 record_loop 은 add_frame 을 건너뜁니다."""
-            ui["start"] = False
+            dataset=None 이면 record_loop 은 add_frame 을 건너뜁니다.
+            auto>0 이면 리셋 시간 — 그 시간이 지나면 '녹화 시작' 을 누른 것처럼 다음 녹화를 시작합니다 ('p' 로 멈춤)."""
+            ui["start"] = ui["hold"] = False
             events["rerecord_episode"] = False    # 대기 중에 누른 '버리고 다시' 가 다음 에피소드를 버리지 않게
-            put(phase="ready", t0=None, phase_len=0, episode=dataset.num_episodes, last=last)
+            put(phase="ready", t0=time.time() if auto else None, phase_len=auto, auto=bool(auto),
+                episode=dataset.num_episodes, last=last)
+            deadline = time.monotonic() + auto if auto else None
             while not ui["start"] and not events["stop_recording"]:
+                chunk = READY_CHUNK_S
+                if deadline is not None:
+                    if ui["hold"]:
+                        deadline = None
+                        put(t0=None, phase_len=0, auto=False)
+                    else:
+                        left = deadline - time.monotonic()
+                        if left <= 0:
+                            break
+                        chunk = min(READY_CHUNK_S, left)
                 record_loop(robot=robot, events=events, fps=fps,
                             teleop_action_processor=tap, robot_action_processor=rap,
                             robot_observation_processor=rop, teleop=teleop,
-                            control_time_s=READY_CHUNK_S, single_task=task)
+                            control_time_s=chunk, single_task=task)
                 put()
             events["exit_early"] = False
             events["rerecord_episode"] = False
@@ -10641,13 +11097,16 @@ def worker_record(jid):
             try:
                 recorded = 0
                 last = ""
+                first = True
                 while not events["stop_recording"]:
-                    idle(last)                       # 사람이 '녹화 시작' 을 누를 때까지 기다립니다
+                    # 첫 에피소드는 사람이 '녹화 시작' 을 누를 때까지, 그다음부터는 리셋 시간이 있으면 그만큼 기다렸다 자동으로
+                    idle(last, 0 if first else rst)
+                    first = False
                     if events["stop_recording"]:
                         break
                     enc_drops["n"] = 0               # 이 에피소드에서 빠진 프레임만 셉니다
                     put(phase="record", episode=dataset.num_episodes, recorded=recorded,
-                        t0=time.time(), phase_len=ept, last="")
+                        t0=time.time(), phase_len=ept, auto=False, last="")
                     logging.info(f"Recording episode {dataset.num_episodes}")
                     record_loop(robot=robot, events=events, fps=fps,
                                 teleop_action_processor=tap, robot_action_processor=rap,
@@ -10787,6 +11246,7 @@ COLLECT_RUN_HTML = """
   <div class=cams id=cams></div>
   <div class=bigkeys id=keys_ready style="display:none">
     <button class=go onclick="key('s')">&#9679;&nbsp; 녹화 시작 <span class=muted>(Space · s)</span></button>
+    <button id=b_hold onclick="key('p')" style="display:none">&#10074;&#10074;&nbsp; 자동 시작 멈춤 <span class=muted>(p)</span></button>
     <button class=danger onclick="endRec()">&#9632;&nbsp; 수집 끝내기 <span class=muted>(Esc)</span></button>
   </div>
   <div class=bigkeys id=keys_rec style="display:none">
@@ -10854,7 +11314,7 @@ function paint(d){
   const ph=s.phase||'starting';
   const label={starting:'준비 중…',importing:'lerobot 불러오는 중…',devices:'팔 객체 만드는 중…',
                dataset:'데이터셋 여는 중…',connecting:'팔·카메라 연결 중…',
-               ready:'대기 — 녹화 시작을 누르세요',
+               ready:s.auto?('리셋 — '+Math.max(0,Math.ceil((s.phase_len||0)-(s.elapsed||0)))+'초 뒤 자동 녹화'):'대기 — 녹화 시작을 누르세요',
                record:'● RECORD',saving:'저장 중…',finalizing:'마무리 중…',done:'완료',error:'오류'}[ph]||ph;
   const PREP={starting:1,importing:1,devices:1,dataset:1,connecting:1};
   $('phase').textContent=label; $('phase').className='phase '+ph;
@@ -10871,6 +11331,7 @@ function paint(d){
   $('rbadge').textContent = ph==='record' ? 'recording' : ph;
   $('rbadge').className = 'badge '+(ph==='record'?'b-bad':ph==='ready'?'b-warn':'b-run');
   $('keys_ready').style.display = ph==='ready' && d.alive ? '' : 'none';
+  $('b_hold').style.display = ph==='ready' && s.auto ? '' : 'none';
   $('keys_rec').style.display   = ph==='record' && d.alive ? '' : 'none';
   if(PREP[ph]){
     const el = s.elapsed||0;
@@ -10882,7 +11343,9 @@ function paint(d){
       + '경과 ' + el.toFixed(0) + '초'
       + (el > 90 ? ' — 아래 로그를 보세요. 안 풀리면 오른쪽 위 <b>강제 종료</b>.' : '');
   } else {
-    $('hint').textContent = ph==='ready'
+    $('hint').textContent = ph==='ready' && s.auto
+      ? '리셋 시간입니다 — 기록하지 않습니다. 물체와 자세를 제자리에 놓으세요. 시간이 끝나면 다음 녹화가 자동으로 시작됩니다 (더 필요하면 자동 시작 멈춤).'
+      : ph==='ready'
       ? '기록하지 않습니다. 팔은 리더를 계속 따라가니 물체와 자세를 제자리에 놓고, 준비되면 녹화 시작을 누르세요.'
       : ph==='record'
       ? '기록 중입니다. 에피소드 최대(초)가 지나면 자동으로 저장됩니다.'
@@ -10893,7 +11356,7 @@ function paint(d){
     else if(PH==='record' && ph==='saving') tone([660,440],0.12);   // 저장 ↓
     PH=ph; lastBeep=-1;
   }
-  if(ph==='record' && s.phase_len && s.elapsed!=null){
+  if((ph==='record' || (ph==='ready' && s.auto)) && s.phase_len && s.elapsed!=null){
     const left=Math.ceil(s.phase_len-s.elapsed);
     if(left<=3 && left>=1 && left!==lastBeep){ lastBeep=left; tone([880],0.07); }   // 마지막 3초
   }
@@ -10975,7 +11438,7 @@ document.addEventListener('keydown',e=>{
   if(e.ctrlKey||e.metaKey||e.altKey||e.repeat)return;      // Ctrl+R(새로고침) 이 '버리고 다시' 로 가지 않게
   if(AC&&AC.state==='suspended') AC.resume();
   // 한글 입력 상태('ㄴ')·CapsLock('S') 에서도 되도록 물리 키(code)로 봅니다. 단계에 맞지 않는 키는 워커가 무시합니다
-  const lk={KeyS:'s',KeyN:'n',KeyR:'r'}[e.code];
+  const lk={KeyS:'s',KeyN:'n',KeyR:'r',KeyP:'p'}[e.code];
   if(lk){ key(lk); return; }
   // 큰 키 한 벌: Space/→ = 다음 단계(대기→녹화, 녹화→저장), ←/Backspace = 버리고 다시, Esc = 수집 끝내기
   if(e.key===' '||e.key==='ArrowRight'){ e.preventDefault(); if(PH==='ready') key('s'); else if(PH==='record') key('n'); }
