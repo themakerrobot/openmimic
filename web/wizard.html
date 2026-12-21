@@ -1,0 +1,500 @@
+
+<style>
+.wgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;margin-bottom:16px}
+.wcard{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+.wcard.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.wcard h3{margin:0;font-family:var(--mono);font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
+.wrow{display:flex;gap:8px;align-items:center;font-size:12.5px;flex-wrap:wrap}
+.wrow .k{width:74px;color:var(--muted);font-family:var(--mono);font-size:11.5px}
+.modebar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 14px}
+.modebar .tiny,.wpanel .tiny{font-size:11px;color:var(--dim);font-family:var(--mono)}
+.stepper{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0 0 14px}
+.stepper .st{display:flex;gap:7px;align-items:center;padding:6px 10px;border-radius:8px;cursor:pointer;color:var(--muted);font-size:13px}
+.stepper .st.cur{background:var(--surface2);color:var(--text)}
+.stepper .st i{font-style:normal;width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;
+  font-size:12px;background:var(--surface2);border:1px solid var(--line)}
+.stepper .st.done i{background:#2e7d4f;border-color:#2e7d4f;color:#fff}
+.stepper .st.cur i{background:var(--accent-dim);border-color:var(--accent);color:#fff}
+.stepper .sep{width:22px;height:1px;background:var(--line)}
+.wbody{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.wbody.one{grid-template-columns:1fr}
+.wpanel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+.wpanel .note{border-left:3px solid var(--accent);background:rgba(93,157,214,.08);padding:9px 12px;border-radius:0 6px 6px 0;margin:0 0 12px;line-height:1.7}
+.wpanel .note.ok{border-color:var(--ok);background:rgba(76,175,110,.08)}
+.wpanel .note.bad{border-color:var(--bad);background:rgba(201,96,96,.08)}
+.wpanel .note.warn{border-color:var(--warn);background:rgba(217,161,59,.08)}
+.wpanel details{margin:6px 0 10px}
+.wpanel summary{cursor:pointer;color:var(--muted);font-size:13px}
+.stagebox{background:var(--surface2);border:1px solid var(--accent);border-radius:10px;padding:14px 16px}
+.stagebox h3{margin:0 0 6px;font-size:15px}
+.stagebox .inst{color:var(--muted);margin:0 0 12px;line-height:1.7}
+#w3d{height:420px;background:#0a0d10;border:1px solid var(--line);border-radius:10px;position:relative;overflow:hidden}
+#w3d canvas{display:block}
+.legend{position:absolute;left:10px;bottom:8px;display:flex;gap:10px;font-size:11.5px;color:var(--muted);pointer-events:none}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+.tbar{height:8px;background:var(--surface2);border-radius:4px;overflow:hidden;min-width:120px}
+.tbar i{display:block;height:100%;background:var(--warn);width:0}
+dl.dev{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0 0 12px;font-size:12.5px}
+dl.dev dt{color:var(--muted);font-family:var(--mono);font-size:11.5px}
+dl.dev dd{margin:0;font-family:var(--mono);word-break:break-all}
+tr.best td{background:rgba(76,175,110,.10)}
+@media(max-width:900px){ .wbody{grid-template-columns:1fr} }
+</style>
+<div class=wrap>
+<p class=eyebrow>처음 설정</p><h2>셋업 마법사</h2>
+<p class=muted style="max-width:900px">팔(보드) 하나씩 <b>포트 찾기 → 진단 → 캘리브레이션 → 확인</b> 순서로 안내합니다.
+모터를 구동하는 단계는 없습니다 — 손으로 움직여서 확인합니다. 카메라는 <a href="/setup#cameras">포트·카메라</a> 탭에서 합니다.</p>
+<div class=modebar id=modebar></div>
+<div id=busy></div>
+<div class=wgrid id=over></div>
+<div id=wiz></div>
+<div id=after></div>
+</div>
+@@IMPORTMAP_HTML@@
+<script type="module">
+@@ARM3D_JS@@
+const $=id=>document.getElementById(id);
+const E=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function jget(u){ const r=await fetch(u); return r.json(); }
+async function jpost(u,b){ const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})}); return r.json(); }
+const STEPS=[['port','포트 찾기'],['diag','진단'],['calib','캘리브레이션'],['verify','확인']];
+const RL={follower:'팔로워',leader:'리더'};
+const JOINTS=['shoulder_pan','shoulder_lift','elbow_flex','wrist_flex','wrist_roll','gripper'];
+const C_OK='#2dc937', C_WARN='#e5a50a', C_BAD='#d32f2f', C_CUR='#00c7fd';
+let W=null, SLOT=null, STEP=null, T1=null, T2=null, T3=null, ARM=null, ARMSIDE=null, WATCHING=false, CALIBING=false, MSING=false;
+/* 폴링용 — 서버 재시작·일시 오류에도 폴링 사슬이 끊기지 않게 예외 대신 null */
+async function jtry(u){ try{ const r=await fetch(u); return await r.json(); }catch(e){ return null; } }
+const slotKey=()=>SLOT?SLOT.side+'|'+SLOT.role:'';
+const tail=p=>{ if(!p) return ''; const t=p.split('/').pop(); return t.length>26?'…'+t.slice(-24):t; };
+const badge=(t,c)=>'<span class="badge '+(c||'')+'">'+E(t)+'</span>';
+function slotOf(side,role){ return W.slots.find(x=>x.side===side&&x.role===role); }
+function doneOf(s){ return {port:s.port_ok, diag:!!(s.diag&&s.diag.code<2&&!s.diag.missing.length), calib:s.calib.ok, verify:!!s.verified}; }
+function firstTodo(s){ const d=doneOf(s); return (STEPS.find(x=>!d[x[0]])||['verify'])[0]; }
+function stopTimers(){ clearTimeout(T1); clearTimeout(T2); clearTimeout(T3); T1=T2=T3=null; }
+function boardText(s){
+  const b=s.board||{};
+  if(b.calib==='unknown') return '';
+  if(!s.calib.ok) return b.calib==='calibrated'?badge('보드에 캘리브 있음','b-ok'):'';
+  if(b.file==='match') return badge('보드와 일치','b-ok');
+  if(b.file==='mismatch') return badge('보드와 다름','b-warn');
+  return '';
+}
+
+async function load(){ W=await jget('/api/wizard/state'); paintMode(); paintOver(); paintAfter(); }
+function paintMode(){
+  const bi=W.mode==='bimanual';
+  let h='<span class=muted>기종</span>';
+  Object.keys(W.robots).forEach(r=>{ h+='<button data-robot="'+E(r)+'" class="'+(W.robot===r?'primary':'')+'">'+E(W.robots[r])+'</button>'; });
+  h+='<span style="width:14px"></span><span class=muted>구성</span>'
+    +'<button id=wm1 class="'+(bi?'':'primary')+'">한팔</button>'
+    +'<button id=wm2 class="'+(bi?'primary':'')+'">양팔 (left / right)</button>';
+  if(W.plugin_missing && W.plugin_missing.length)
+    h+='<p class="badge b-warn" style="flex-basis:100%">양팔 '+E(W.robot_label)+' 롤아웃에 필요한 플러그인 미설치 — 터미널: pip install --no-deps '
+      +W.plugin_missing.map(m=>'-e plugins/'+E(m)).join(' ')+'</p>';
+  $('modebar').innerHTML=h;
+  $('wm1').onclick=()=>setMode('single'); $('wm2').onclick=()=>setMode('bimanual');
+  document.querySelectorAll('#modebar button[data-robot]').forEach(b=>b.onclick=()=>setRobot(b.dataset.robot));
+}
+async function setRobot(r){
+  if(W.robot===r) return;
+  if(!confirm(W.robots[r]+' 로 바꿉니다. 보드가 달라서 지정된 포트는 비웁니다 (캘리브레이션 파일은 기종별로 따로 보관). 계속할까요?')) return;
+  await leave(); SLOT=null; STEP=null; $('wiz').innerHTML='';
+  const r2=await jpost('/api/wizard/robot',{robot:r});
+  if(r2.error){ alert(r2.error); return; }
+  W=r2; paintMode(); paintOver(); paintAfter();
+  history.replaceState(null,'',location.pathname);
+}
+async function setMode(m){
+  if(W.mode===m) return;
+  if(m==='single' && !confirm('양팔 → 한팔: 왼팔(left)만 남기고 오른팔 설정(포트·카메라)을 지웁니다. 계속할까요?')) return;
+  await leave(); SLOT=null; STEP=null; $('wiz').innerHTML='';
+  const r=await jpost('/api/wizard/mode',{mode:m});
+  if(r.error){ alert(r.error); return; }
+  W=r; paintMode(); paintOver(); paintAfter();
+  history.replaceState(null,'',location.pathname);
+  if(r.copied&&r.copied.length) $('wiz').innerHTML='<div class=wpanel><p class="note ok">같은 팔의 캘리브레이션 파일을 새 이름으로 복사했습니다: <span class=mono>'+E(r.copied.join(', '))+'</span></p></div>';
+}
+function paintOver(){
+  $('busy').innerHTML=W.busy?'<p class="badge b-warn">실행 중: '+E(W.busy)+'</p>':'';
+  const g=$('over'); g.innerHTML='';
+  W.slots.forEach(s=>{
+    const c=document.createElement('div');
+    c.className='wcard'+(SLOT&&SLOT.side===s.side&&SLOT.role===s.role?' on':'');
+    const port=s.port_ok?badge('연결됨','b-ok')+' <span class=mono>'+E(tail(s.port))+'</span>'
+      :(s.port?badge('연결 안 됨','b-bad')+' <span class=mono>'+E(tail(s.port))+'</span>':badge('미지정','b-warn'));
+    const dg=s.diag?badge(s.diag.verdict, s.diag.code===0?'b-ok':s.diag.code===1?'b-warn':'b-bad')+(s.diag.power&&s.diag.power.system?' <span class=tiny>'+E(s.diag.power.system)+' · '+E(s.diag.when)+'</span>':''):'<span class=tiny>-</span>';
+    const cb=(s.calib.ok?badge('있음','b-ok')+' <span class=tiny>'+E(s.calib.when)+'</span>':badge('없음','b-warn'))+' '+boardText(s);
+    const vf=s.verified?badge('확인됨','b-ok')+' <span class=tiny>'+E(s.verified)+'</span>':(s.verified_stale?badge('다시 확인 필요','b-warn'):'<span class=tiny>-</span>');
+    const all=doneOf(s), complete=all.port&&all.diag&&all.calib&&all.verify;
+    c.innerHTML='<h3>'+E(s.side)+' · '+RL[s.role]+'</h3>'
+      +'<div class=wrow><span class=k>포트</span>'+port+'</div>'
+      +'<div class=wrow><span class=k>진단</span>'+dg+'</div>'
+      +'<div class=wrow><span class=k>캘리브</span>'+cb+'</div>'
+      +'<div class=wrow><span class=k>확인</span>'+vf+'</div>';
+    const b=document.createElement('button'); b.className=complete?'':'primary'; b.style.marginTop='4px';
+    b.textContent=complete?'다시 보기':(all.port||all.calib?'이어서 하기':'설정하기');
+    b.onclick=()=>openSlot(s.side,s.role,complete?'port':firstTodo(s));
+    c.appendChild(b); g.appendChild(c);
+  });
+}
+function paintAfter(){
+  const all=W.slots.every(s=>{ const d=doneOf(s); return d.port&&d.calib&&d.verify; });
+  $('after').innerHTML='<div class=card style="margin-top:16px">'
+    +(all?'<p class="badge b-ok" style="margin-top:0">모든 팔 준비 완료 — 제어 탭에서 연결해 보세요</p>':'')
+    +'<p style="margin-top:0"><b>카메라</b> — '+(W.cameras.length?W.cameras.length+'대 등록 ('+E(W.cameras.join(', '))+')':'아직 없음')
+    +' · <a href="/setup#cameras">로봇 › 포트·카메라</a>에서 화면으로 확인하고 추가하세요.</p>'
+    +'<p style="margin-bottom:0"><b>다음 단계</b> — <a href="/collect">데이터 › 수집</a>에서 리더 팔로 시연을 녹화합니다</p></div>';
+}
+
+async function openSlot(side,role,step){
+  await leave();
+  SLOT={side:side,role:role}; paintOver();
+  go(step||firstTodo(slotOf(side,role)));
+  $('wiz').scrollIntoView({behavior:'smooth',block:'start'});
+}
+async function leave(){
+  stopTimers();
+  if(WATCHING){ WATCHING=false; await jpost('/api/setup/watch/stop'); }
+  if(STEP==='verify'){ await jpost('/api/wizard/verify/stop'); }
+  if(CALIBING){ CALIBING=false; await jpost('/api/calib/cancel'); }      // 저장 안 한 캘리브는 이전 값으로 되돌립니다
+  if(MSING){ MSING=false; await jpost('/api/setup/motors/cancel'); }     // 모터 ID 세팅이 포트를 계속 잡고 있지 않게
+  ARM=null;
+}
+async function go(step){
+  await leave(); STEP=step;
+  const s=slotOf(SLOT.side,SLOT.role), d=doneOf(s);
+  history.replaceState(null,'','?slot='+SLOT.side+'|'+SLOT.role+'&step='+step);
+  let h='<div class=stepper>';
+  STEPS.forEach((x,i)=>{ if(i) h+='<span class=sep></span>';
+    h+='<span class="st'+(x[0]===step?' cur':'')+(d[x[0]]?' done':'')+'" data-step="'+x[0]+'"><i>'+(d[x[0]]&&x[0]!==step?'&#10003;':(i+1))+'</i>'+x[1]+'</span>'; });
+  h+='<span style="flex:1"></span><span class=mono style="color:var(--accent)">'+E(SLOT.side)+' · '+RL[SLOT.role]+'</span></div><div id=wstep></div>';
+  $('wiz').innerHTML=h;
+  document.querySelectorAll('.stepper .st').forEach(el=>el.onclick=()=>go(el.dataset.step));
+  ({port:stepPort,diag:stepDiag,calib:stepCalib,verify:stepVerify})[step](s);
+}
+async function refreshSlot(){ W=await jget('/api/wizard/state'); paintOver(); paintAfter(); return slotOf(SLOT.side,SLOT.role); }
+
+/* ---------- 3D (진단·캘리브·확인 공용) ---------- */
+function legend(items){ return '<div class=legend>'+items.map(x=>'<span><i style="background:'+x[0]+'"></i>'+E(x[1])+'</span>').join('')+'</div>'; }
+async function mount3D(leg){
+  const el=$('w3d'); if(!el) return null;
+  const my=STEP;
+  if(!W.urdf){ el.innerHTML='<p class=muted style="padding:14px">'+E(W.kind3d.urdf)+' 가 없어 3D 를 못 그립니다 — 표의 숫자로 확인하세요.</p>'; ARM=null; return null; }
+  el.innerHTML=leg?legend(leg):'';
+  try{ const v={}; v[SLOT.side]={x:0,y:0,yaw_deg:0}; const a=await window.mountArm3D(el,[SLOT.side],v,W.kind3d);
+       if(STEP!==my || $('w3d')!==el) return null; ARMSIDE=SLOT.side; ARM=a; return a; }
+  catch(e){ console.error(e); ARM=null; el.innerHTML='<p class=muted style="padding:14px">3D 를 불러오지 못했습니다 (브라우저가 WebGL 을 지원하는지 확인) — 표의 숫자로 확인하세요.</p>'; return null; }
+}
+function hlDiag(levels){
+  const m={}; JOINTS.forEach(j=>{ const l=levels[j]; m[j]=l==='MISSING'||l==='FAIL'?C_BAD:l==='WARN'?C_WARN:l?C_OK:null; }); return m;
+}
+
+/* ---------- ① 포트 찾기 ---------- */
+function stepPort(s){
+  const who=E(SLOT.side)+' '+RL[SLOT.role];
+  $('wstep').innerHTML='<div class="wbody one"><div class=wpanel>'
+    +'<p class=note><b>'+who+'</b> 팔만 손으로 이리저리 움직이세요. 움직인 팔의 포트가 초록으로 표시됩니다.<br>'
+    +'감시를 켜면 <b>모든 포트의 토크가 꺼집니다</b> — 팔로워가 들려 있으면 주저앉으니 받치거나 내려놓으세요.</p>'
+    +'<div class=toolbar><button class=primary id=wwatch>포트 감시 시작</button>'
+    +(s.port_ok?'<button id=wkeep>지금 포트 그대로 — 다음</button>':'')
+    +'<span class=muted id=wsug></span></div>'
+    +'<table id=wtbl style="margin-top:10px"></table>'
+    +'<p class=tiny style="margin-top:8px">travel = 감시 시작 뒤 엔코더가 움직인 폭 (tick, 4096 = 한 바퀴). 보드를 못 찾으면 USB 를 다시 꽂고 새로고침하세요.</p>'
+    +'</div></div>';
+  $('wwatch').onclick=watchToggle;
+  if($('wkeep')) $('wkeep').onclick=()=>go('diag');
+  paintPorts(null);
+}
+function whoHas(dev){
+  const s=W.slots.find(x=>x.dev===dev); return s?s.side+' · '+RL[s.role]:'';
+}
+function paintPorts(st){
+  const t=$('wtbl'); if(!t) return;
+  const trav={}; let best=null, second=0;
+  W.ports.forEach(p=>{ const w=st&&st[p.dev]; const sp=w&&w.span?Object.values(w.span):[]; trav[p.dev]=sp.length?Math.max.apply(null,sp):null; });
+  const vals=Object.entries(trav).filter(x=>x[1]!=null).sort((a,b)=>b[1]-a[1]);
+  if(vals.length && vals[0][1]>60){ second=vals[1]?vals[1][1]:0; if(vals[0][1]>=second*3) best=vals[0][0]; }
+  let h='<tr><th>포트</th><th>보드</th><th>지금 지정</th><th>움직임(travel)</th><th></th></tr>';
+  W.ports.forEach(p=>{
+    const tv=trav[p.dev], pct=tv==null?0:Math.min(100,tv/400*100);
+    h+='<tr'+(best===p.dev?' class=best':'')+'><td class=mono>'+E(p.dev)+'</td>'
+      +'<td class=tiny>'+E((p.usb&&p.usb.product)||'')+(p.usb&&p.usb.serial?' · sn '+E(p.usb.serial):'')+'</td>'
+      +'<td class=tiny>'+E(whoHas(p.dev))+'</td>'
+      +'<td><div style="display:flex;gap:8px;align-items:center"><div class=tbar><i style="width:'+pct+'%;background:'+(best===p.dev?'var(--ok)':'var(--warn)')+'"></i></div><span class=mono>'+(tv==null?'-':tv)+'</span></div>'
+      +(st&&st[p.dev]&&st[p.dev].err?'<span class=tiny style="color:var(--bad)">'+E(st[p.dev].err)+'</span>':'')+'</td>'
+      +'<td style="text-align:right"><button data-dev="'+E(p.dev)+'" class="'+(best===p.dev?'primary':'')+'">이 포트로 지정</button></td></tr>';
+  });
+  if(!W.ports.length) h+='<tr><td colspan=5 class=muted>@@TEXT_no_ports_js@@</td></tr>';
+  t.innerHTML=h;
+  t.querySelectorAll('button[data-dev]').forEach(b=>b.onclick=()=>assign(b.dataset.dev,b));
+  $('wsug').innerHTML=best?'<b style="color:var(--ok)">'+E(best)+'</b> 가 움직였습니다 — 맞으면 지정하세요':(WATCHING?'팔을 움직이는 중… ':'');
+}
+async function watchToggle(){
+  if(WATCHING){ WATCHING=false; stopTimers(); await jpost('/api/setup/watch/stop'); $('wwatch').textContent='포트 감시 시작'; return; }
+  const r=await jpost('/api/setup/watch',{ports:W.ports.map(p=>p.dev)});
+  if(r.error){ alert(r.error); return; }
+  WATCHING=true; $('wwatch').textContent='감시 중지';
+  const poll=async()=>{ if(!WATCHING) return; const st=await jtry('/api/setup/watch'); if(st&&st.on) paintPorts(st.state); T1=setTimeout(poll,400); };
+  poll();
+}
+async function assign(dev,btn){
+  if(btn) btn.disabled=true;
+  let r;
+  try{
+    if(WATCHING){ WATCHING=false; stopTimers(); await jpost('/api/setup/watch/stop'); }
+    r=await jpost('/api/wizard/assign',{side:SLOT.side,role:SLOT.role,dev:dev});
+  }catch(e){ r={error:'요청 실패: '+e}; }
+  if(r.error){ alert(r.error); if(btn) btn.disabled=false; return; }
+  W=r; paintOver(); paintAfter(); go('diag');
+}
+
+/* ---------- ② 진단 ---------- */
+async function stepDiag(s){
+  if(!s.port_ok){ $('wstep').innerHTML='<div class=wpanel><p class="note bad">포트가 지정되지 않았거나 연결돼 있지 않습니다.</p><button class=primary id=wback>포트 찾기로</button></div>'; $('wback').onclick=()=>go('port'); return; }
+  $('wstep').innerHTML='<div class=wbody><div class=wpanel><p class=muted>진단 중… 서보에 아무것도 쓰지 않습니다 (몇 초)</p></div><div id=w3d></div></div>';
+  mount3D(W.kind3d.motor_mat?[[C_OK,'정상'],[C_WARN,'주의'],[C_BAD,'불량·응답 없음']]:null);   // 모터 색 표시는 서보 메시가 따로 있는 기종만
+  const key=slotKey();
+  let r; try{ r=await jpost('/api/setup/armcheck/start',{port:s.port, role:SLOT.role, sweep:false}); }catch(e){ r={error:String(e)}; }
+  if(STEP!=='diag' || slotKey()!==key) return;       // 진단 도중 다른 팔로 옮겼으면 결과를 버립니다
+  const st=r.state||{};
+  if(r.error || st.stage==='error'){ $('wstep').innerHTML='<div class=wpanel><p class="note bad"></p><button id=wre>다시 진단</button></div>'; $('wstep').querySelector('.note').textContent='진단 실패 — '+(r.error||st.err); $('wre').onclick=()=>go('diag'); return; }
+  const rep=st.report; s=await refreshSlot();
+  if(STEP!=='diag' || slotKey()!==key) return;
+  const missing=Object.keys(rep.motors).filter(j=>rep.motors[j].model==null);
+  const powerFail=rep.findings.some(f=>f.check==='전원'&&f.level==='FAIL');
+  const happy=rep.code===0 && !missing.length;
+  const cls=rep.code===0?'ok':rep.code===2?'bad':'warn';
+  const nOk=Object.keys(rep.motors).length-missing.length;
+  const volts=Object.values(rep.motors).map(m=>m.voltage_v).filter(v=>v!=null);
+  let h='<div class=wpanel>'
+    +'<p class="note '+cls+'">판정: <b>'+E(rep.verdict)+'</b> · 모터 '+nOk+'/'+Object.keys(rep.motors).length
+    +(rep.power&&rep.power.system?' · 전원 '+E(rep.power.system)+' 계통 (중앙값 '+rep.power.median_v+' V)':(volts.length?' · '+Math.min.apply(null,volts).toFixed(1)+' V':''))+'</p>';
+  const b=s.board||{};
+  if(W.calib_kind!=='factory') h+='<p style="margin:0 0 10px">보드 캘리브레이션: '+({calibrated:badge('저장돼 있음','b-ok'),default:badge('없음 (공장값)','b-warn'),partial:badge('일부만','b-warn'),unknown:badge('모름')})[b.calib||'unknown']
+    +(s.calib.ok?' · 파일 '+(({match:badge('보드와 일치','b-ok'),mismatch:badge('보드와 다름: '+(b.diff||[]).join(', '),'b-warn')})[b.file]||''):'')+'</p>';
+  let tbl='<table><tr><th>ID</th><th>관절</th><th class=num>전압</th><th class=num>온도</th><th class=num>흔들림</th><th>결과</th></tr>';
+  Object.keys(rep.motors).forEach(j=>{ const m=rep.motors[j];
+    tbl+='<tr><td class=mono>'+m.id+'</td><td class=mono>'+E(j)+'</td><td class=num>'+(m.voltage_v==null?'-':m.voltage_v.toFixed(1)+' V')+'</td>'
+      +'<td class=num>'+(m.temp_c==null?'-':m.temp_c+'°')+'</td><td class=num>'+(m.noise_ticks==null?'-':m.noise_ticks)+'</td>'
+      +'<td>'+badge(m.model==null?'응답 없음':({OK:'정상',INFO:'정상',WARN:'주의',FAIL:'불량'})[m.level], m.level==='FAIL'||m.model==null?'b-bad':m.level==='WARN'?'b-warn':'')+'</td></tr>'; });
+  tbl+='</table>'+rep.findings.filter(f=>f.level==='WARN'||f.level==='FAIL').map(f=>'<p style="margin:5px 0">'+badge(f.level,f.level==='FAIL'?'b-bad':'b-warn')+' <span class=mono>'+E(f.joint||'팔 전체')+'</span> · '+E(f.message)+'</p>').join('');
+  h+=happy?'<details><summary>모터별 자세히</summary>'+tbl+'</details>':tbl;
+  if(missing.length){
+    h+='<div class=stagebox style="margin-top:14px" id=wms><h3>모터 ID 세팅이 필요합니다</h3>'
+      +'<p class=inst>응답하지 않는 모터: <b>'+E(missing.join(', '))+'</b>. 새 모터는 전부 ID 1 이라 한 개씩만 보드에 꽂아 ID 를 써야 합니다. '
+      +'오른쪽 3D 에서 <b style="color:'+C_CUR+'">하늘색</b> 모터가 지금 연결할 모터입니다.</p>'
+      +'<div id=wmsbody><button class=primary id=wmsgo>모터 ID 세팅 시작</button></div></div>';
+  }
+  h+='<div class=toolbar style="margin-top:14px"><button id=wre>다시 진단</button>'
+    +'<button class=primary id=wnext '+(powerFail||missing.length?'disabled':'')+'>다음: 캘리브레이션</button>'
+    +(powerFail?'<span class="badge b-bad">전원을 먼저 바로잡으세요</span>':'')+'</div></div>';
+  $('wstep').querySelector('.wpanel').outerHTML=h;
+  $('wre').onclick=()=>go('diag'); $('wnext').onclick=()=>go('calib');
+  if($('wmsgo')) $('wmsgo').onclick=()=>msStart(s);
+  const lv=(s.diag&&s.diag.levels)||{};
+  const paint=()=>{ if(ARM) ARM.highlight(SLOT.side,hlDiag(lv)); else if(STEP==='diag') T3=setTimeout(paint,300); };
+  paint();
+}
+async function msStart(s){
+  if(!confirm('모터를 한 개씩만 보드에 연결한 상태여야 합니다. 시작할까요?')) return;
+  const r=await jpost('/api/setup/motors/start',{port:s.dev||s.port, role:SLOT.role});
+  if(r.error){ alert(r.error); return; }
+  MSING=true;
+  msPoll();
+}
+async function msPoll(){
+  const m=await jtry('/api/setup/motors'); const b=$('wmsbody'); if(!b||STEP!=='diag') return;
+  if(!m){ setTimeout(msPoll,1000); return; }
+  if(m.stage!=='running') MSING=false;
+  if(ARM && m.order){ const hm={}; (m.done||[]).forEach(d=>hm[d.name]=C_OK); if(m.stage==='running'&&m.current) hm[m.current]=C_CUR; ARM.highlight(SLOT.side,hm); }
+  if(m.stage==='running'){
+    b.innerHTML='<p>지금 연결할 모터: <b class=mono>'+E(m.current)+'</b> → ID <b>'+E(m.current_id)+'</b> · 완료 '+m.done.length+'/'+m.order.length+'</p>'
+      +(m.err?'<p class="badge b-bad"></p>':'')+(m.last?'<p class=tiny>'+E(m.last)+'</p>':'')
+      +'<div class=toolbar><button class=primary id=wmsw>ID 쓰기</button><button id=wmsc>취소</button></div>';
+    if(m.err) b.querySelector('.b-bad').textContent=m.err;
+    $('wmsw').onclick=async()=>{ $('wmsw').disabled=true; await jpost('/api/setup/motors/write',{name:m.current}); msPoll(); };
+    $('wmsc').onclick=async()=>{ MSING=false; await jpost('/api/setup/motors/cancel'); go('diag'); };
+  }else if(m.stage==='done'){
+    b.innerHTML='<p class="badge b-ok">6개 모두 ID 기록 완료 — 모터를 전부 다시 연결하고 다시 진단하세요</p>';
+  }else if(m.stage==='error'){
+    b.innerHTML='<p class="badge b-bad"></p>'; b.firstChild.textContent=m.err;
+  }
+}
+
+/* ---------- ③ 캘리브레이션 ---------- */
+function stepFactory(s){
+  /* OMX: lerobot 이 공장값(오프셋 0, 범위 0~4095)을 캘리브레이션으로 씁니다 — 범위 기록이 없습니다 */
+  const fname='<span class=mono>'+E(s.calib.id)+'.json</span>';
+  $('wstep').innerHTML='<div class="wbody one"><div class=wpanel id=wcp>'
+    +(s.calib.ok?'<p class="note ok">캘리브레이션 파일 '+fname+' 이 있습니다 ('+E(s.calib.when)+')</p>'
+                :'<p class=note>캘리브레이션 파일이 없습니다 — '+fname+'</p>')
+    +'<p class=muted>이 기종('+E(W.robot_label)+')은 범위를 기록하지 않고 lerobot 의 공장값(오프셋 0, 범위 0~4095)을 씁니다. '
+    +'버튼을 누르면 토크를 끄고 운전 모드·회전 방향·공장값을 모터에 쓰고 파일을 저장합니다. 팔로워는 받치세요.</p>'
+    +'<div class=toolbar>'+(s.calib.ok?'<button class=primary id=wnext>그대로 쓰고 다음: 확인</button><button id=wfac>공장값 다시 쓰기</button>'
+                                       :'<button class=primary id=wfac>공장값 쓰기</button>')+'</div></div></div>';
+  if($('wnext')) $('wnext').onclick=()=>go('verify');
+  $('wfac').onclick=async()=>{
+    if(!confirm('토크를 끄고 공장값 캘리브레이션을 씁니다. 계속할까요?')) return;
+    $('wfac').disabled=true;
+    const r=await jpost('/api/calib/factory',{side:SLOT.side,role:SLOT.role});
+    if(r.error){ alert(r.error); $('wfac').disabled=false; return; }
+    await refreshSlot(); go('verify');
+  };
+}
+function stepCalib(s){
+  if(W.calib_kind==='factory') return stepFactory(s);
+  const back='/setup/wizard?slot='+SLOT.side+'|'+SLOT.role+'&step=verify';
+  const link='/calib?side='+encodeURIComponent(SLOT.side)+'&role='+SLOT.role+'&next='+encodeURIComponent(back);
+  const b=s.board||{}, fname='<span class=mono>'+E(s.calib.id)+'.json</span>';
+  let h='<div class=wbody><div class=wpanel id=wcp>', btns='';
+  if(s.calib.ok && b.file==='match'){
+    h+='<p class="note ok">캘리브레이션 파일 '+fname+' ('+E(s.calib.when)+') 이 보드에 저장된 값과 <b>일치</b>합니다.</p>';
+    btns='<button class=primary id=wnext>그대로 쓰고 다음: 확인</button><button id=wnew>새로 캘리브레이션</button>';
+  }else if(s.calib.ok && b.file==='mismatch'){
+    h+='<p class="note warn">파일 '+fname+' 과 보드에 저장된 값이 다릅니다 ('+E((b.diff||[]).join(', '))+').<br>'
+      +'다른 팔의 파일이거나, 다른 PC 에서 이 팔을 다시 캘리브레이션한 경우입니다. 녹화·제어를 시작하면 <b>파일 값이 보드에 다시 써집니다.</b></p>';
+    btns='<button class=primary id=wnew>새로 캘리브레이션</button><button id=wimp>보드 값으로 파일 맞추기</button><button id=wnext>파일 그대로 — 확인에서 보기</button>';
+  }else if(s.calib.ok){
+    h+='<p class="note ok">캘리브레이션 파일이 있습니다 — '+fname+' ('+E(s.calib.when)+')</p>'
+      +'<p class=muted>같은 팔이면 그대로 쓰고 다음 단계에서 3D 로 확인하세요. 진단을 먼저 하면 보드 값과 비교해 드립니다.</p>';
+    btns='<button class=primary id=wnext>그대로 쓰고 다음: 확인</button><button id=wnew>새로 캘리브레이션</button>';
+  }else if(b.calib==='calibrated'){
+    h+='<p class="note ok">파일 '+fname+' 은 없지만 <b>보드(모터 EEPROM)에 캘리브레이션이 저장돼 있습니다.</b><br>'
+      +'이미 캘리브레이션한 팔을 새 PC 에 꽂은 경우입니다 — 가져오면 다시 할 필요가 없습니다. 모터에는 아무것도 쓰지 않습니다.</p>';
+    btns='<button class=primary id=wimp>보드에서 가져오기 (추천)</button><button id=wnew>새로 캘리브레이션</button>';
+  }else{
+    h+='<p class=note>캘리브레이션 파일이 없습니다 — '+fname+(b.calib==='default'?' · 보드도 공장값입니다':'')+'</p>';
+    btns='<button class=primary id=wnew>캘리브레이션 시작</button>';
+  }
+  h+='<div class=toolbar>'+btns+'</div><div id=wcal style="margin-top:14px"></div>'
+    +'<p class=tiny style="margin-top:10px">예전 화면이 편하면 <a href="'+E(link)+'">캘리브레이션 탭에서 하기</a> — 저장하면 이 마법사로 돌아옵니다.</p>'
+    +'</div><div id=w3d></div></div>';
+  $('wstep').innerHTML=h;
+  if($('wnext')) $('wnext').onclick=()=>go('verify');
+  if($('wnew')) $('wnew').onclick=calStart;
+  if($('wimp')) $('wimp').onclick=importCalib;
+  mount3D([[C_OK,'범위 기록됨'],[C_WARN,'더 움직이세요'],[C_BAD,'아직 안 움직임'],[C_CUR,'자동 (wrist_roll)']]);
+}
+async function importCalib(){
+  const btn=$('wimp'); if(btn) btn.disabled=true;
+  const r=await jpost('/api/wizard/import_calib',{side:SLOT.side,role:SLOT.role});
+  if(r.error){ alert(r.error); if(btn) btn.disabled=false; return; }
+  W=r; paintOver(); paintAfter();
+  go('verify');
+}
+async function calStart(){
+  const who=SLOT.side+' '+RL[SLOT.role];
+  if(!confirm(who+' 캘리브레이션을 시작합니다. 토크가 꺼집니다'+(SLOT.role==='follower'?' — 팔로워가 주저앉지 않게 받치세요.':'.')+' 계속할까요?')) return;
+  const btns=document.querySelectorAll('#wcp .toolbar button'); btns.forEach(b=>b.disabled=true);
+  const r=await jpost('/api/calib/start',{side:SLOT.side,role:SLOT.role});
+  if(r.error){ alert(r.error); btns.forEach(b=>b.disabled=false); return; }
+  CALIBING=true;
+  $('wcal').innerHTML='<div class=stagebox><h3>범위 기록 중</h3>'
+    +'<p class=inst>각 관절을 <b>기계적 한계 양 끝까지</b> 한 번씩 천천히 움직이세요 (한 관절씩). 3D 의 모터가 모두 <b style="color:'+C_OK+'">초록</b>이 되면 저장하세요.<br>'
+    +'wrist_roll 은 범위를 기록하지 않습니다 — <b>저장할 때의 자세가 0°</b> 이니 그리퍼를 똑바로 두고 저장하세요.</p>'
+    +'<div id=wcerr></div><table id=wctbl></table>'
+    +'<div class=toolbar style="margin-top:12px"><button class=primary id=wcsave disabled>저장</button><button id=wccancel>취소 (이전 값으로 되돌림)</button></div></div>';
+  $('wcsave').onclick=calSave; $('wccancel').onclick=async()=>{ CALIBING=false; stopTimers(); await jpost('/api/calib/cancel'); go('calib'); };
+  calPoll();
+}
+async function calPoll(){
+  if(!CALIBING || STEP!=='calib') return;
+  const c=await jtry('/api/calib/state');
+  if(!CALIBING || STEP!=='calib') return;
+  if(!c){ T2=setTimeout(calPoll,1000); return; }
+  if(c.stage!=='ranging' || c.side!==SLOT.side || c.role!==SLOT.role){
+    CALIBING=false; $('wcal').innerHTML='<p class="note bad"></p>'; $('wcal').firstChild.textContent='캘리브레이션이 중단됐습니다 '+(c.err?'— '+c.err:'(다른 화면에서 취소됨)'); return; }
+  const blk=new Set(c.block), wrn=new Set(c.warn), ovr=new Set(c.over), hm={};
+  let h='<tr><th>관절</th><th class=num>현재</th><th class=num>min</th><th class=num>max</th><th>범위</th></tr>';
+  c.rows.forEach(r=>{
+    const col=r.full_turn?C_CUR:(blk.has(r.name)||ovr.has(r.name))?C_BAD:wrn.has(r.name)?C_WARN:C_OK;
+    hm[r.name]=col;
+    const pct=r.full_turn?100:Math.min(100,(r.span_deg||0)/Math.max(c.span_ok_deg,1)*100);
+    h+='<tr><td class=mono>'+E(r.name)+'</td><td class="num mono">'+(r.pos==null?'-':r.pos)+'</td>'
+      +'<td class="num mono">'+(r.full_turn?'-':(r.min==null?'-':r.min))+'</td><td class="num mono">'+(r.full_turn?'-':(r.max==null?'-':r.max))+'</td>'
+      +'<td><div style="display:flex;gap:8px;align-items:center"><div class=tbar><i style="width:'+pct+'%;background:'+col+'"></i></div>'
+      +'<span class=tiny>'+(r.full_turn?'자동':(r.span_deg==null?'-':r.span_deg+'°'))+'</span></div></td></tr>';
+  });
+  $('wctbl').innerHTML=h;
+  let e='';
+  if(c.over.length) e+='<p class="note bad">한 바퀴 넘게 돈 관절: '+E(c.over.join(', '))+' — 기계적 한계 안에서만 움직이세요 (취소 후 다시)</p>';
+  if(c.err) e+='<p class="note bad">'+E(c.err)+'</p>';
+  if($('wcerr').innerHTML!==e) $('wcerr').innerHTML=e;
+  $('wcsave').disabled=!!(c.block.length||c.over.length);
+  $('wcsave').title=c.block.length?'아직 안 움직인 관절: '+c.block.join(', '):'';
+  if(ARM) ARM.highlight(SLOT.side,hm);
+  T2=setTimeout(calPoll,200);
+}
+async function calSave(){
+  const c=await jget('/api/calib/state');
+  if(c.warn.length && !confirm('범위가 좁은 관절이 있습니다: '+c.warn.join(', ')+' — 그래도 저장할까요?')) return;
+  $('wcsave').disabled=true;
+  const r=await jpost('/api/calib/finish');
+  if(r.error){ alert(r.error); $('wcsave').disabled=false; return; }
+  CALIBING=false; stopTimers();
+  await refreshSlot();
+  go('verify');
+}
+
+/* ---------- ④ 확인 ---------- */
+async function stepVerify(s){
+  if(!s.calib.ok){ $('wstep').innerHTML='<div class=wpanel><p class=note>캘리브레이션이 먼저 필요합니다.</p><button class=primary id=wb>캘리브레이션으로</button></div>'; $('wb').onclick=()=>go('calib'); return; }
+  const usb=s.usb||{};
+  $('wstep').innerHTML='<div class=wbody><div class=wpanel>'
+    +'<p class=note>팔을 손으로 움직여 보세요. <b>오른쪽 3D 가 실물과 같은 방향·같은 각도로 움직이면</b> 완료를 누르세요.</p>'
+    +'<dl class=dev><dt>포트</dt><dd>'+E(s.port)+(s.dev&&s.dev!==s.port?' → '+E(s.dev):'')+'</dd>'
+    +'<dt>보드</dt><dd>'+E(usb.product||'-')+(usb.serial?' · sn '+E(usb.serial):'')+'</dd>'
+    +'<dt>캘리브</dt><dd>'+E(s.calib.path)+' ('+E(s.calib.when)+')</dd></dl>'
+    +'<div id=wvwarn></div><table id=wvtbl></table>'
+    +'<div class=toolbar style="margin-top:14px"><button class=primary id=wok disabled title="관절값이 들어와야 누를 수 있습니다">일치함 — 완료</button>'
+    +'<button id=wcal>다시 캘리브레이션</button></div>'
+    +'<p class=tiny style="margin-top:8px">읽기만 합니다. 방향이 반대거나 각도가 어긋나면 다른 팔의 캘리브레이션 파일이거나 캘리브 때 자세가 틀린 것입니다.</p>'
+    +'</div><div id=w3d><p class=muted style="padding:14px">3D 불러오는 중…</p></div></div>';
+  $('wcal').onclick=()=>go('calib');
+  $('wok').onclick=async()=>{ const r=await jpost('/api/wizard/verified',{side:SLOT.side,role:SLOT.role}); if(r.error){ alert(r.error); return; } W=r; stopTimers(); STEP=null; ARM=null; paintOver(); paintAfter();
+    const nx=W.slots.find(x=>{ const d=doneOf(x); return !(d.port&&d.calib&&d.verify); });
+    $('wiz').innerHTML='<div class=wpanel><p class="note ok"><b>'+E(SLOT.side)+' · '+RL[SLOT.role]+'</b> 확인 완료</p>'
+      +(nx?'<button class=primary id=wnx>다음 팔: '+E(nx.side)+' · '+RL[nx.role]+'</button>':'<p>모든 팔이 준비됐습니다. 아래에서 카메라를 확인하세요.</p>')+'</div>';
+    if(nx) $('wnx').onclick=()=>openSlot(nx.side,nx.role); };
+  const r=await jpost('/api/wizard/verify/start',{side:SLOT.side,role:SLOT.role});
+  if(STEP!=='verify') { jpost('/api/wizard/verify/stop'); return; }
+  if(r.error){ $('wvwarn').innerHTML='<p class="note bad"></p>'; $('wvwarn').firstChild.textContent='읽기 시작 실패 — '+r.error;
+    $('w3d').innerHTML='<p class=muted style="padding:14px">관절값을 못 읽어 3D 를 표시하지 않습니다.</p>'; return; }
+  mount3D(null);
+  vpoll();
+}
+async function vpoll(){
+  if(STEP!=='verify') return;
+  const v=await jtry('/api/wizard/verify');
+  if(STEP!=='verify') return;
+  if(!v){ T2=setTimeout(vpoll,1000); return; }
+  const t=$('wvtbl');
+  if(t){
+    let h='<tr><th>관절</th><th class=num>값</th></tr>';
+    Object.keys(v.joints).forEach(j=>{ h+='<tr><td class=mono>'+E(j)+'</td><td class="num mono">'+v.joints[j].toFixed(1)+(j==='gripper'?' %':(W.unit||''))+'</td></tr>'; });
+    t.innerHTML=h;
+  }
+  if($('wok')) $('wok').disabled=!(v.on && Object.keys(v.joints).length && !v.err);
+  let w='';
+  if(v.torque_on.length) w+='<p class="note bad">토크가 켜져 있어 손으로 안 움직입니다 ('+E(v.torque_on.join(', '))+') '
+    +'<button id=wtq class=danger style="margin-left:8px">토크 끄기 — 팔을 받치세요</button></p>';
+  v.warn.forEach(x=>{ w+='<p class=note>'+E(x)+'</p>'; });
+  if(v.err) w+='<p class="note bad">'+E(v.err)+'</p>';
+  if($('wvwarn') && $('wvwarn').innerHTML!==w){ $('wvwarn').innerHTML=w;
+    if($('wtq')) $('wtq').onclick=async()=>{ const r=await jpost('/api/wizard/verify/torque_off'); if(r.error) alert(r.error); }; }
+  if(ARM) ARM.update(ARMSIDE, v.joints);
+  T2=setTimeout(vpoll,100);
+}
+
+addEventListener('pagehide',()=>{
+  if(STEP==='verify') navigator.sendBeacon('/api/wizard/verify/stop');
+  if(WATCHING) navigator.sendBeacon('/api/setup/watch/stop');
+  if(CALIBING) navigator.sendBeacon('/api/calib/cancel');
+  if(MSING) navigator.sendBeacon('/api/setup/motors/cancel');
+});
+(async()=>{
+  await load();
+  const q=new URLSearchParams(location.search), slot=(q.get('slot')||'').split('|');
+  if(slot.length===2 && slotOf(slot[0],slot[1])) openSlot(slot[0],slot[1],q.get('step')||null);
+})();
+</script>

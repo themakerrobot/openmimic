@@ -1,0 +1,80 @@
+@@CSS@@@@nav_html@@<div class=wrap>
+    <p class=eyebrow>Hugging Face Hub</p><h2>허브</h2>
+    <div class=card>
+      <div id=hfstate class=muted>로그인 상태 확인 중…</div>
+      <div class=formgrid id=loginbox style="display:none;margin-top:8px">
+        <label class=f style="min-width:360px">액세스 토큰 (write 권한)
+          <input type=password id=tok placeholder="hf_..." autocomplete=off></label>
+        <button class=primary onclick="login()">로그인</button>
+        <span class=muted>토큰은 <a href="https://huggingface.co/settings/tokens" target=_blank rel=noopener>huggingface.co/settings/tokens</a> 에서 만듭니다.
+        터미널의 <span class=mono>hf auth login</span> 과 같은 곳에 저장됩니다.</span>
+      </div>
+    </div>
+    <div class=card style="margin-top:12px">
+      <p class=eyebrow>데이터셋 올리기</p>
+      <div class=formgrid>
+        <label class=f style="min-width:300px">로컬 데이터셋 <select id=pds>@@ds_opts@@</select></label>
+        <label class=muted><input type=checkbox id=pub> 공개 (기본은 비공개)</label>
+        <button onclick="push()">허브에 올리기</button>
+      </div>
+      <p class=muted style="margin:6px 0 0">내 계정의 <span class=mono>사용자/데이터셋이름</span> 으로 올라갑니다. 같은 이름이 있으면 이 기기의 데이터셋과 같게 맞춥니다 (이 기기에 없는 예전 파일은 지움).</p>
+    </div>
+    <div class=card style="margin-top:12px">
+      <p class=eyebrow>받기</p>
+      <div class=formgrid>
+        <label class=f style="min-width:360px">Hub repo id
+          <input id=prepo placeholder="lerobot/svla_so101_pickplace" list=minelist></label>
+        <datalist id=minelist></datalist>
+        <label class=f>체크포인트 (모델, 비우면 마지막) <input id=pstep size=10></label>
+        <button onclick="pull('dataset')">데이터셋으로 받기</button>
+        <button onclick="pull('model')">모델로 받기</button>
+      </div>
+      <p class=muted style="margin:6px 0 0">커뮤니티 데이터셋으로 학습하거나, 다른 곳(HF Jobs 등)에서 학습한 정책을 이 기기 팔로 돌릴 때 씁니다.
+      받은 데이터셋은 데이터 › 데이터셋, 모델은 학습 › 모델에 나옵니다. 데이터셋은 LeRobot v3.0 형식이어야 합니다.</p>
+      <div id=mine class=muted style="margin-top:6px"></div>
+    </div>
+    @@jobs_html@@
+    <p class=muted style="margin-top:14px">클라우드 학습(HF Jobs)은 학습 탭의 <b>실행 위치</b> 에서 고릅니다. 로컬 데이터셋은 시작할 때 내 계정 비공개 repo 로 먼저 올라갑니다.</p>
+    </div>
+    <script>
+    async function post(u,b){ const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})}); return r.json(); }
+    function ovEsc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+    async function state(refresh){
+      const d=await (await fetch('/api/hub/state'+(refresh?'?refresh=1':''))).json();
+      const box=document.getElementById('hfstate');
+      if(d.ok){
+        box.innerHTML='<span class="badge b-ok">로그인됨</span> <b class=mono>'+ovEsc(d.user)+'</b>'
+          +(d.orgs&&d.orgs.length?' · 조직 '+d.orgs.map(ovEsc).join(', '):'')+' <button onclick="logout()">로그아웃</button>';
+        document.getElementById('loginbox').style.display='none';
+        const m=await (await fetch('/api/hub/mine')).json();
+        const all=[...(m.datasets||[]).map(x=>[x,'dataset']),...(m.models||[]).map(x=>[x,'model'])];
+        document.getElementById('minelist').innerHTML=all.map(x=>'<option value="'+ovEsc(x[0])+'">').join('');
+        document.getElementById('mine').textContent=all.length?'내 Hub: 데이터셋 '+(m.datasets||[]).length+'개 · 모델 '+(m.models||[]).length+'개 (위 입력칸에서 고를 수 있습니다)':'';
+      } else {
+        box.innerHTML='<span class="badge b-warn">로그인 안 됨</span> '+(d.error&&d.error!=='로그인 안 됨'?ovEsc(d.error):'');
+        document.getElementById('loginbox').style.display='';
+      }
+    }
+    async function login(){
+      const d=await post('/api/hub/login',{token:document.getElementById('tok').value});
+      document.getElementById('tok').value='';
+      if(d.error) alert(d.error); else state(true);
+    }
+    async function logout(){ if(!confirm('이 기기에서 Hugging Face 로그아웃할까요?')) return; await post('/api/hub/logout'); state(true); }
+    async function push(){
+      const ds=document.getElementById('pds').value; if(!ds) return;
+      const pub=document.getElementById('pub').checked;
+      if(pub && !confirm('공개로 올리면 누구나 볼 수 있습니다. 계속할까요?')) return;
+      const d=await post('/api/hub/push',{dataset:ds,public:pub}); if(d.error) alert(d.error); else location.href='/jobs/'+d.job;
+    }
+    async function pull(kind,repo){
+      repo=repo||document.getElementById('prepo').value;
+      const d=await post('/api/hub/pull',{kind:kind,repo:repo,step:kind==='model'?document.getElementById('pstep').value:''});
+      if(d.error) alert(d.error); else location.href='/jobs/'+d.job;
+    }
+    async function cancelCloud(jid){
+      if(!confirm('HF Jobs 원격 학습을 취소할까요? (지금까지 올라간 체크포인트는 남습니다)')) return;
+      const d=await post('/api/hub/cancel/'+jid); if(d.error) alert(d.error); else location.reload();
+    }
+    state();
+    </script>

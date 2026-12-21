@@ -1,0 +1,68 @@
+@@CSS@@@@nav_html@@<div class=wrap>
+    <p class=eyebrow>학습한 모델</p><h2>모델</h2>
+    @@empty@@@@cards@@
+    <details class=more style="margin-top:6px"><summary>다른 기기의 모델 가져오기</summary>
+    <div class=card style="margin-top:8px">
+      <div class=formgrid>
+        <label class=f style="min-width:320px">모델 가져오기 (.tar / .zip)
+          <input type=file id=upf accept=".tar,.gz,.tgz,.zip"></label>
+        <button class=primary onclick="upload('model')">가져오기</button>
+        <span class=muted id=upmsg></span>
+      </div>
+      <p class=muted style="margin:6px 0 0">다른 기기의 <b>내보내기</b> 파일(예: Intel NPU 기기에서 추론할 모델을 NVIDIA Thor 에서 학습한 경우)을 그대로 넣으면
+      같은 폴더 구조로 들어옵니다. OpenVINO 변환본이 들어 있으면 같이 옵니다.</p>
+    </div></details>
+    <p class=eyebrow style="margin-top:22px" id=ov>OpenVINO 변환 · Intel NPU / GPU / CPU</p>
+    <div class=card>
+      <p class=muted style="margin-top:0">체크포인트를 OpenVINO 로 바꾸고 이 기기의 장치마다 오차·추론 시간을 잽니다. 변환본은 실행 탭에서 추론 엔진으로 고릅니다.</p>
+      <details class=more><summary>자세히 보기</summary><p class=muted style="margin-top:6px">PyTorch 결과와 비교해 오차를 잽니다.
+      변환 결과는 체크포인트 폴더 안 <span class=mono>openvino/</span> 에 저장됩니다. 카메라 해상도는 학습 데이터 기준으로 고정됩니다.</p></details>
+      <div class=formgrid>
+        <label class=f style="min-width:380px">체크포인트
+          <select id=ovck onchange="ovRefresh()">@@ov_opts@@</select></label>
+        <label class=f><span><input type=checkbox id=ovint8> INT8 도 만들기 (학습 데이터셋으로 보정)</span></label>
+        <button class=primary onclick="ovConvert()" @@ov_disabled@@>OpenVINO 변환</button>
+      </div>
+      @@no_ckpt_note@@
+      <div id=ovres style="margin-top:10px"></div>
+      <pre id=ovtail style="display:none;margin-top:10px"></pre>
+    </div></div>
+    <script>
+    @@UPLOAD_JS@@
+    @@OV_JS@@
+    let ovTimer=null;
+    async function ovRefresh(){
+      const ck=document.getElementById('ovck').value; if(!ck) return;
+      const r=await fetch('/api/ov/status?ckpt='+encodeURIComponent(ck)); const d=await r.json();
+      if(d.error){document.getElementById('ovres').textContent=d.error;return;}
+      const dev=d.devices||{};
+      const devline='<p class=muted>이 기기 OpenVINO 장치: '+(dev.ok?(dev.devices||[]).map(x=>ovEsc(x.id+' ('+x.name+')')).join(', ')||'없음'
+        :'<span class="badge b-warn">'+ovEsc(dev.error||'사용 불가')+'</span>')+'</p>';
+      document.getElementById('ovres').innerHTML=devline+ovTable(d);
+      const t=document.getElementById('ovtail');
+      if(d.job){t.style.display='';t.textContent=(d.job.alive?'[변환 중 '+d.job.id+']\n':'['+d.job.id+']\n')+(d.job.tail||'');}
+      else t.style.display='none';
+      clearTimeout(ovTimer); if(d.job&&d.job.alive) ovTimer=setTimeout(ovRefresh,2500);
+    }
+    async function ovConvert(){
+      const b={ckpt:document.getElementById('ovck').value,int8:document.getElementById('ovint8').checked};
+      const r=await fetch('/api/ov/convert',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+      const d=await r.json(); if(d.error){alert(d.error);return;}
+      setTimeout(ovRefresh,800);
+    }
+    ovRefresh();
+    function ovPick(rel){ const s=document.getElementById('ovck'); s.value=rel; ovRefresh();
+      document.getElementById('ov').scrollIntoView({behavior:'smooth'}); }
+    async function delCk(rel,scope,run){
+      if(scope==='run'){ const t=prompt('모델 "'+run+'" 을 통째로 삭제합니다 (복구 불가).\n확인을 위해 이름을 그대로 입력하세요:'); if(t!==run) return; }
+      else if(!confirm('체크포인트 삭제:\n'+rel.replace('/pretrained_model','')+'\n삭제할까요?')) return;
+      const r=await fetch('/api/delete_checkpoint',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({rel:rel,scope:scope})});
+      const d=await r.json(); if(d.error) alert(d.error); else location.reload();
+    }
+    async function resume(run,done,target){
+      const v=prompt('"'+run+'" 를 step '+done+' 에서 이어서 학습합니다.\n목표 step (지금 '+target+'):', String(Math.max(target, done*2)));
+      if(!v) return;
+      const r=await fetch('/api/train/resume',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({run:run,steps:v})});
+      const d=await r.json(); if(d.error) alert(d.error); else location.href='/train';
+    }
+    </script>

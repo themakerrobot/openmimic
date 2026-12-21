@@ -1,0 +1,298 @@
+
+<style>
+.devgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-bottom:18px}
+.dev{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.dev h3{margin:0 0 6px;font-family:var(--mono);font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+.dev .p{font-family:var(--mono);font-size:11px;color:var(--dim);word-break:break-all;margin-bottom:10px}
+.stagebox{background:var(--surface);border:1px solid var(--accent);border-radius:10px;padding:18px 20px;margin-bottom:18px}
+.stagebox h3{margin:0 0 6px;font-size:16px}
+.stagebox .inst{color:var(--muted);margin:0 0 14px;line-height:1.7}
+.bar{height:6px;background:var(--surface2);border-radius:3px;overflow:hidden;min-width:120px}
+.bar i{display:block;height:100%;background:var(--accent)}
+.bar.ok i{background:var(--ok)} .bar.warn i{background:var(--warn)} .bar.bad i{background:var(--bad)}
+td.mono{font-variant-numeric:tabular-nums}
+.stepdots{display:flex;gap:6px;align-items:center;font-family:var(--mono);font-size:11px;color:var(--dim);margin-bottom:14px}
+.stepdots b{color:var(--text)}
+.stepdots span.on{color:var(--accent)}
+</style>
+<div class=wrap>
+<p class=eyebrow>모터 캘리브레이션</p><h2>캘리브레이션</h2>
+<div id=busywarn></div>
+<div id=picker></div>
+<div id=stage></div>
+<details class=more style="margin-top:26px"><summary>캘리브레이션 파일 모음 — 내보내기 · 가져오기 · 삭제</summary>
+<div class=dev style="margin-top:8px">
+  <p class=muted style="margin-top:0">이 PC 에 있는 모든 팔의 캘리브레이션 파일입니다. 프로젝트마다 캘리브 id 가 따로라 같은 팔도 프로젝트별 파일이 생깁니다.
+  <b>내보내기</b> 한 zip 을 다른 PC 의 <b>가져오기</b> 로 넣으면 그대로 옮겨집니다.</p>
+  <div id=cfiles class=muted>…</div>
+  <div class=row style="margin-top:10px;align-items:center">
+    <a class=btnlink href="/api/calib/export" download><button type=button>내보내기 (zip)</button></a>
+    <input type=file id=calf accept=".zip">
+    <button type=button id=calimp>가져오기</button>
+    <span id=calmsg class=muted></span>
+  </div>
+</div></details>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+async function loadCalibFiles(){
+  let d; try{ d=await (await fetch('/api/calib/files')).json(); }catch(e){ return; }
+  const fs=d.files||[];
+  if(!fs.length){ $('cfiles').textContent='캘리브레이션 파일이 아직 없습니다.'; return; }
+  let h='<table><tr><th>폴더</th><th>캘리브 id</th><th>수정</th><th></th></tr>';
+  fs.forEach((f,i)=>{ h+='<tr><td class=mono>'+E(f.dir)+'</td><td class=mono>'+E(f.id)+'</td><td class=mono>'+E(f.mtime)+'</td><td>'
+    +(f.using?'<span class="badge b-ok">지금 셋업에서 사용</span> ':'')
+    +'<button type=button class=calrm data-i='+i+'>삭제</button></td></tr>'; });
+  $('cfiles').innerHTML=h+'</table>';
+  document.querySelectorAll('#cfiles .calrm').forEach(b=>b.onclick=()=>delCalib(fs[+b.dataset.i]));
+}
+async function delCalib(f){
+  const name=f.dir+'/'+f.id+'.json';
+  const warn=f.using?'\n\n지금 셋업에서 쓰는 파일입니다 — 지우면 이 팔은 다시 캘리브레이션해야 연결됩니다.':'';
+  if(!confirm('캘리브레이션 파일을 지울까요?\n  '+name+warn+'\n\n(같은 폴더에 .json.bak 으로 남겨 둡니다)')) return;
+  let d;
+  try{ d=await jpost('/api/calib/delete',{dir:f.dir,id:f.id}); }catch(e){ alert('지우기 실패: '+e); return; }
+  if(d.error){ alert(d.error); return; }
+  loadCalibFiles(); refresh();
+}
+async function importCalib(overwrite){
+  const f=$('calf').files[0];
+  if(!f){ alert('내보내기로 만든 zip 파일을 고르세요'); return; }
+  $('calmsg').textContent='가져오는 중…';
+  let d;
+  try{ d=await (await fetch('/api/calib/import?overwrite='+(overwrite?1:0),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:f})).json(); }
+  catch(e){ $('calmsg').textContent=''; alert('가져오기 실패: '+e); return; }
+  $('calmsg').textContent='';
+  if(d.error){ alert(d.error); return; }
+  if(d.conflict){
+    if(confirm('이 PC 에 같은 이름의 다른 캘리브레이션 파일이 있습니다:\n  '+d.conflict.join('\n  ')
+      +'\n\n덮어쓸까요? (기존 파일은 .bak 으로 남깁니다)')) return importCalib(true);
+    return;
+  }
+  let m='가져옴: '+(d.imported.length?d.imported.join(', '):'없음')+(d.same?' · 이미 같은 파일 '+d.same+'개':'');
+  if(d.bad&&d.bad.length) m+='\n형식이 맞지 않아 건너뜀: '+d.bad.join(', ');
+  alert(m); loadCalibFiles(); refresh();
+}
+$('calimp').addEventListener('click',()=>importCalib(false));
+loadCalibFiles();
+const E=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function jget(u){ return (await fetch(u)).json(); }
+async function jpost(u,b){
+  const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});
+  return r.json();
+}
+let ST=null, timer=null;
+
+function renderPicker(s){
+  let h='';
+  if(!s.ports_configured)
+    h+='<div class="card needcard"><div class=needtxt><b>먼저 팔을 연결하세요</b><span class=muted>USB 포트가 아직 지정되지 않았습니다 — 셋업 마법사에서 팔(보드)을 하나씩 연결합니다.</span></div><a class="btnlink primary" href="/setup/wizard">셋업 마법사 시작</a></div>';
+  if(s.calib_kind==='factory')
+    h+='<p class=muted>이 기종('+E(s.robot_label)+')은 범위를 기록하지 않고 lerobot 의 공장값(오프셋 0, 범위 0~4095)을 캘리브레이션으로 씁니다. '
+      +'버튼을 누르면 토크를 끄고 운전 모드·회전 방향·공장값을 모터에 쓰고 파일을 저장합니다.</p>';
+  h+='<div class=devgrid>';
+  Object.keys(s.devices).forEach(side=>{
+    ['follower','leader'].forEach(role=>{
+      const d=s.devices[side][role];
+      const busy=s.stage==='homing'||s.stage==='ranging';
+      h+='<div class=dev><h3>'+E(side)+' · '+role+'</h3>'
+        +'<span class="badge '+(d.ok?'b-ok':'b-bad')+'">'+(d.ok?'캘리브레이션 있음':'없음')+'</span> '
+        +'<span class=mono style="font-size:12px">'+E(d.id)+'.json</span>'
+        +'<div class=p>'+E(d.path)+'</div>'
+        +(s.calib_kind==='factory'
+          ? '<button class=primary '+(busy||!s.ports_configured?'disabled':'')
+            +' onclick="factory(\''+E(side)+'\',\''+role+'\',this)">'+(d.ok?'공장값 다시 쓰기':'공장값 쓰기')+'</button>'
+          : '<button class=primary '+(busy||!s.ports_configured?'disabled':'')
+            +' onclick="start(\''+E(side)+'\',\''+role+'\',this)">'+(d.ok?'다시 캘리브레이션':'캘리브레이션 시작')+'</button>')
+        +'</div>';
+    });
+  });
+  h+='</div>';
+  if(WIZ.side && WIZ.role && s.stage!=='homing' && s.stage!=='ranging'){
+    h='<div class=stagebox style="margin-bottom:14px"><h3>셋업 마법사 — '+E(WIZ.side)+' · '+E(WIZ.role)+'</h3>'
+      +'<p class=inst>아래 <b>'+E(WIZ.side)+' · '+E(WIZ.role)+'</b> 카드에서 캘리브레이션을 하세요. 저장하면 마법사로 돌아가는 버튼이 나옵니다.</p>'
+      +(WIZ.next?'<a href="'+E(WIZ.next)+'"><button>캘리브레이션 없이 마법사로 돌아가기</button></a>':'')+'</div>'+h;
+  }
+  $('picker').innerHTML=h;
+}
+
+function rows(s, withRange){
+  let h='<table><tr><th>관절</th><th class=num>현재값</th>'
+    +(withRange?'<th class=num>min</th><th class=num>max</th><th class=num>폭</th>'
+               +'<th class=num>저장될 범위</th><th style="width:150px"></th>':'')
+    +'</tr>';
+  s.rows.forEach(r=>{
+    const n=r.name;
+    h+='<tr><td class=mono>'+n+(r.full_turn?' <span class=muted style="font-size:11px">(전체 회전 · 지금 자세가 0°)</span>':'')+'</td>'
+      +'<td class="num mono" id="c_pos_'+n+'"></td>';
+    if(withRange){
+      if(r.full_turn){ h+='<td class=num>-</td><td class=num>-</td><td class=num>-</td>'
+                        +'<td class="num mono">0 ~ 4095</td><td></td>'; }
+      else{
+        h+='<td class="num mono" id="c_min_'+n+'"></td><td class="num mono" id="c_max_'+n+'"></td>'
+          +'<td class="num mono" id="c_span_'+n+'"></td>'
+          +'<td class="num mono" id="c_out_'+n+'"></td>'
+          +'<td><div class="bar" id="c_bar_'+n+'"><i style="width:0%"></i></div></td>';
+      }
+    }
+    h+='</tr>';
+  });
+  return h+'</table>';
+}
+
+/* 값만 갱신 — DOM 을 다시 만들지 않습니다.
+   250ms 마다 통째로 다시 그리면 버튼/셀이 교체되며 클릭이 씹힙니다. */
+function patchRows(s){
+  s.rows.forEach(r=>{
+    const n=r.name;
+    const pos=$('c_pos_'+n); if(pos) pos.textContent = r.pos==null?'-':r.pos;
+    if(r.full_turn) return;
+    const mn=$('c_min_'+n); if(mn) mn.textContent = r.min==null?'-':r.min;
+    const mx=$('c_max_'+n); if(mx) mx.textContent = r.max==null?'-':r.max;
+    const sp=r.span_deg||0;
+    const over=(s.over||[]).indexOf(n)>=0;
+    const spc=$('c_span_'+n);
+    if(spc) spc.innerHTML = over?'<span class=b-bad>'+sp.toFixed(1)+'° ⚠</span>':sp.toFixed(1)+'°';
+    const out=$('c_out_'+n);
+    if(out) out.textContent = (r.out_min==null?'-':r.out_min+' ~ '+r.out_max);
+    const bar=$('c_bar_'+n);
+    if(bar){
+      bar.className='bar '+(over||sp<=0?'bad':(sp<s.span_ok_deg?'warn':'ok'));
+      bar.firstElementChild.style.width=Math.min(100, sp/180*100)+'%';
+    }
+  });
+}
+
+function dots(n){
+  const names=['연결','범위 기록','저장'];
+  return '<div class=stepdots>'+names.map((x,i)=>
+    '<span class="'+(i===n?'on':'')+'">'+(i<n?'✓ ':'')+(i===n?'<b>'+x+'</b>':x)+'</span>'+(i<names.length-1?' › ':'')).join('')+'</div>';
+}
+
+function noteHtml(s){
+  const ovr=(s.over||[]).length, blk=s.block.length, wrn=s.warn.length;
+  if(ovr) return '<p class="badge b-bad">한 바퀴(360°) 이상 움직였습니다: '+s.over.join(', ')
+    +'<br>단일 회전 엔코더로는 표현할 수 없습니다. 기계적 한계 안에서만 움직이세요.</p>';
+  if(blk) return '<p class="badge b-bad">아직 움직이지 않은 관절: '+s.block.join(', ')+'</p>';
+  if(wrn) return '<p class="badge b-warn">'+s.span_ok_deg+'° 미만으로만 움직인 관절: '+s.warn.join(', ')+' — 의도한 게 아니면 더 움직이세요</p>';
+  return '<p class="badge b-ok">모든 관절 기록됨 — 저장할 수 있습니다</p>';
+}
+
+/* 구조를 다시 만들지 않고 살아 있는 값만 덮어씁니다 */
+function patchStage(s){
+  patchRows(s);
+  const n=$('cnote'); if(n) n.innerHTML=noteHtml(s);
+  const e=$('cerr');
+  if(e){ e.innerHTML = s.err?'<p class="badge b-bad">'+E(s.err)+'</p>':''; }
+  const fb=$('cfinish');
+  if(fb) fb.disabled = s.block.length>0 || (s.over||[]).length>0;
+}
+
+function renderStage(s){
+  const box=$('stage');
+  const head='<h3>'+E(s.side)+' · '+E(s.role)+'</h3>';
+  const err='<div id=cerr></div>';
+  if(s.stage==='ranging'){
+    const follower = s.role==='follower';
+    box.innerHTML='<div class=stagebox>'+head+dots(1)
+      +'<p class=inst>토크가 꺼져 있습니다'+(follower?' — <b>팔로워가 주저앉을 수 있으니 손으로 받치세요.</b>':'.')+'<br>'
+      +'<b>wrist_roll 을 뺀 모든 관절</b>을 한 개씩, 한쪽 끝에서 반대쪽 끝까지 <b>천천히</b> 움직이세요. '
+      +'그리퍼도 완전히 열고 완전히 닫으세요.<br>'
+      +'기계적 스톱에 <b>살짝 닿기 직전</b>까지만 — 여기서 기록되는 범위가 그대로 관절 한계가 됩니다.<br>'
+      +'<b>중앙을 맞출 필요는 없습니다.</b> 쓸어본 범위의 중심으로 기준점을 자동 계산합니다. '
+      +'<span class=mono>wrist_roll</span> 은 전체 회전이라 범위를 재지 않고, <b>완료·저장을 누르는 순간의 자세가 0° 기준</b>이 됩니다 — '
+      +'<b>리더와 팔로워를 같은 방향</b>(예: 그리퍼 턱이 수평)으로 두고 저장하세요. 어긋나면 팔로우할 때 손목이 그만큼 돌아간 채로 따라갑니다.<br>'
+      +'각 줄의 막대가 초록이 되면 충분합니다. 끝나면 <b>완료·저장</b>.</p>'
+      +err+'<div id=cnote></div>'+rows(s,true)
+      +'<div class=toolbar style="margin-top:14px">'
+      +'<button class="primary big" id=cfinish onclick="finish(this)">완료·저장</button>'
+      +'<button class=danger onclick="cancel()">취소 (이전 값 복원)</button></div></div>';
+  }else if(s.stage==='done'){
+    box.innerHTML='<div class=stagebox>'+head+dots(2)
+      +'<p class="badge b-ok">저장됨</p><p class="mono" style="font-size:12px;color:var(--muted)">'+E(s.saved_path)+'</p>'
+      +rows(s,true)
+      +'<pre style="margin-top:12px">'+E(JSON.stringify(s.saved,null,2))+'</pre>'
+      +'<div class=toolbar style="margin-top:14px">'
+      +(WIZ.next?'<a href="'+E(WIZ.next)+'"><button class=primary>셋업 마법사로 돌아가기</button></a>':'')
+      +'<button class=primary onclick="closeDone()">닫기</button>'
+      +'<a href="/control"><button>제어 탭에서 확인</button></a></div></div>';
+  }else if(s.stage==='error'){
+    box.innerHTML='<div class=stagebox>'+head+'<p class="badge b-bad">'+E(s.err)+'</p>'
+      +'<div class=toolbar><button onclick="closeDone()">닫기</button></div></div>';
+  }else{
+    box.innerHTML='';
+  }
+}
+
+let LAST_KEY=null, LAST_PICK=null, polling=false;
+
+/* 구조가 바뀌었을 때만 다시 그리고, 평소엔 값만 갱신 */
+function apply(s){
+  ST=s;
+  const busy=s.busy?'<p class="badge b-warn">'+E(s.busy)+' — 끝나야 캘리브레이션을 시작할 수 있습니다</p>':'';
+  if($('busywarn').innerHTML!==busy) $('busywarn').innerHTML=busy;
+  const pick=JSON.stringify([s.devices, s.stage, s.ports_configured]);
+  if(pick!==LAST_PICK){ LAST_PICK=pick; renderPicker(s); }
+  const key=[s.stage, s.side, s.role].join('|');
+  if(key!==LAST_KEY){ LAST_KEY=key; renderStage(s); }
+  patchStage(s);
+}
+
+async function refresh(){
+  if(polling) return;          /* 응답이 느려도 요청이 쌓이지 않게 */
+  polling=true;
+  try{ apply(await jget('/api/calib/state')); }
+  catch(e){ /* 일시적 네트워크 오류는 무시하고 다음 주기에 */ }
+  finally{ polling=false; }
+}
+
+/* setInterval 은 느린 응답에서 요청이 겹칩니다 — 끝난 뒤 다음을 예약 */
+async function poll(){
+  await refresh();
+  timer=setTimeout(poll, 250);
+}
+
+/* 클릭 즉시 잠가서 중복 클릭·먹통 체감을 없앰 */
+async function withBusy(el, fn){
+  if(el){ el.disabled=true; el.dataset.t=el.textContent; el.textContent='처리 중…'; }
+  try{ return await fn(); }
+  finally{
+    // 콜백이 라벨을 바꿨으면(예: 감시 시작 → 감시 중지) 그대로 둡니다.
+    if(el && el.isConnected){
+      el.disabled=false;
+      if(el.dataset.t && el.textContent==='처리 중…') el.textContent=el.dataset.t;
+    }
+  }
+}
+async function factory(side,role,el){
+  if(!confirm(side+' · '+role+': 토크를 끄고 공장값 캘리브레이션을 씁니다'+(role==='follower'?' — 팔로워는 받치세요':'')+'. 계속할까요?')) return;
+  await withBusy(el, async()=>{
+    const r=await jpost('/api/calib/factory',{side:side,role:role});
+    if(r.error) alert(r.error);
+    else if(WIZ.next) location.href=WIZ.next;
+    await refresh();
+  });
+}
+async function start(side,role,el){
+  await withBusy(el, async()=>{
+    const r=await jpost('/api/calib/start',{side:side,role:role});
+    if(r.error) alert(r.error);
+    await refresh();
+  });
+}
+async function finish(el){
+  if(ST&&ST.warn&&ST.warn.length&&!confirm('일부 관절이 좁게만 움직였습니다:\n'+ST.warn.join(', ')+'\n이대로 저장할까요?')) return;
+  await withBusy(el, async()=>{
+    const r=await jpost('/api/calib/finish');
+    if(r.error) alert(r.error);
+    await refresh();
+  });
+}
+async function cancel(){
+  if(!confirm('취소하면 지금까지 기록이 버려집니다.')) return;
+  await jpost('/api/calib/cancel'); await refresh();
+}
+async function closeDone(){ await jpost('/api/calib/cancel'); await refresh(); }
+addEventListener('pagehide',()=>{ if(ST&&(ST.stage==='homing'||ST.stage==='ranging')) navigator.sendBeacon('/api/calib/cancel'); });
+poll();
+</script>

@@ -1,0 +1,64 @@
+@@CSS@@@@nav_html@@<div class=wrap>
+    <p class=eyebrow>원격조작 녹화 · @@kind_label@@ · @@robot_line@@</p><h2>수집</h2>
+    @@busywarn@@@@projline@@
+    <div class=card>
+    <div class=formgrid>
+      <label class=f>모드
+        <select id=mode onchange="modeSw()">
+          <option value=new>새 데이터셋</option>
+          <option value=resume>기존에 이어서</option>
+        </select></label>
+      <label class=f id=f_new>데이터셋 이름
+        <input id=name placeholder="@@name_hint@@" value="@@name_value@@" size=22></label>
+      <label class=f id=f_resume style="display:none">이어서 수집할 데이터셋
+        <select id=resume_ds>@@resume_opts@@</select></label>
+      <label class=f>목표 에피소드 수 <input id=neps value=50 size=5></label>
+      <label class=f>에피소드 최대(초) <input id=ept value=30 size=5></label>
+      <label class=f title="0 이면 매번 녹화 시작을 누릅니다. 0 보다 크면 에피소드를 저장(또는 버림)한 뒤 이 시간 동안 대기하며 물체·자세를 되돌리고, 다음 녹화를 자동으로 시작합니다">리셋 시간(초, 0 은 직접 시작) <input id=rst value=0 size=4></label>
+      <label class=f style="flex:1;min-width:260px">태스크 설명
+        <input id=task value="@@task0@@"></label>
+      <button class=primary id=bstart onclick="startRec(this)" @@start_disabled@@>수집 시작</button>
+    </div>
+    <p><label title="끄면 에피소드마다 카메라 프레임을 PNG 로 쓴 뒤 저장할 때 한꺼번에 압축합니다 (카메라 3대 30초 에피소드면 수십 초 대기)">
+      <input type=checkbox id=stream @@stream_checked@@>
+      <b>녹화하면서 바로 영상 압축</b> — 에피소드 저장이 거의 바로 끝납니다. CPU 가 못 따라가 프레임이 빠지면 그 에피소드는 저장하지 않고 버립니다</label></p>
+    <p class=muted><b>자동으로 녹화되지 않습니다.</b> 시작하면 <b>대기</b> 상태로 들어가고,
+    그 화면에서 <b>녹화 시작</b>을 눌러야 그때부터 기록됩니다. 한 에피소드를 끝낼 때마다 다시 대기로 돌아옵니다.<br>
+    목표 에피소드 수는 진행률 표시용입니다 — 도달해도 멈추지 않으니 <b>수집 끝내기</b>로 마치세요.
+    에피소드 최대(초)가 지나면 자동으로 저장 단계로 넘어갑니다.<br>
+    카메라: <span class=mono>@@cam_list@@</span></p>
+    </div></div>
+    <script>
+    const RESUME=@@resume@@;
+    if(RESUME){
+      addEventListener('DOMContentLoaded',()=>{
+        document.getElementById('mode').value='resume'; modeSw();
+        const sel=document.getElementById('resume_ds'); sel.value=RESUME;
+      });
+    }
+    try{ const v=localStorage.getItem('omStreamEnc'); if(v!==null) document.getElementById('stream').checked=(v==='1'); }catch(e){}
+    document.getElementById('stream').addEventListener('change',e=>{ try{ localStorage.setItem('omStreamEnc', e.target.checked?'1':'0'); }catch(_){} });
+    function modeSw(){
+      const m=document.getElementById('mode').value;
+      document.getElementById('f_new').style.display = m==='new'?'':'none';
+      document.getElementById('f_resume').style.display = m==='resume'?'':'none';
+    }
+    async function startRec(el){
+      // 포트를 실제로 열어 점검하므로 몇 초 걸립니다 — 안 잠그면 먹통으로 보입니다.
+      if(el){ el.disabled=true; el.textContent='포트 점검 중…'; }
+      try{ await doStart(); }
+      finally{ if(el){ el.disabled=false; el.textContent='수집 시작'; } }
+    }
+    async function doStart(){
+      const b={mode:document.getElementById('mode').value,
+        name:document.getElementById('name').value,
+        resume_ds:document.getElementById('resume_ds')?.value||'',
+        num_episodes:document.getElementById('neps').value,
+        episode_time_s:document.getElementById('ept').value,
+        reset_time_s:document.getElementById('rst').value,
+        streaming_encoding:document.getElementById('stream').checked,
+        task:document.getElementById('task').value};
+      const r=await fetch('/api/record',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+      const d=await r.json(); if(d.error)alert(d.error); else { if(d.warn&&d.warn.length) alert('전원 점검 — 확인하세요\n\n'+d.warn.join('\n')); location.reload(); }
+    }
+    </script>

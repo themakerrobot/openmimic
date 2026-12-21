@@ -1,0 +1,59 @@
+@@CSS@@@@nav_html@@<div class=wrap>
+    <p class=eyebrow>자율 실행 · @@kind_label@@ · @@robot_line@@</p><h2>실행</h2>
+    @@busywarn@@@@empty@@@@projline@@
+    <div class=card>
+    <div class=formgrid>
+      <label class=f style="min-width:380px">체크포인트
+        <select id=ckpt>@@ck_opts@@</select></label>
+      <label class=f>추론 엔진 <select id=engine onchange="ovInfo()">@@eng_opts@@</select></label>
+      <label class=f>정밀도 <select id=prec onchange="ovInfo()"><option>fp16</option><option>int8</option></select></label>
+      <label class=f>실행 시간(초, 0=무한) <input id=dur value=60 size=6></label>
+      <label class=f style="flex:1;min-width:260px">태스크 설명
+        <input id=task value="@@task_value@@"></label>
+      <button class=primary onclick="startRo()" @@start_disabled@@>추론 시작</button>
+    </div>
+    <div id=fitinfo style="margin-top:8px"></div>
+    <div id=ovinfo style="margin-top:8px"></div>
+    <p class=muted>시작 즉시 팔이 움직입니다 — 팔 주변을 비우고, 물체를 시연 위치에 놓으세요.
+    카메라 배치는 학습 데이터 수집 때와 동일해야 합니다.</p>
+    <p class=muted style="margin-top:4px">체크포인트 삭제·내보내기·OpenVINO 변환은 <a href="/models">모델</a> 탭에서 합니다.</p>
+    </div>@@recent_html@@</div>
+    <script>
+    @@OV_JS@@
+    const ENG=document.getElementById('engine'), PREC=document.getElementById('prec');
+    try{ const v=localStorage.getItem('openmimic_engine');
+          if(v && [...ENG.options].some(o=>o.value===v && !o.disabled)) ENG.value=v;
+          const p=localStorage.getItem('openmimic_prec'); if(p) PREC.value=p; }catch(e){}
+    async function ovInfo(){
+      try{ localStorage.setItem('openmimic_engine',ENG.value); localStorage.setItem('openmimic_prec',PREC.value); }catch(e){}
+      PREC.disabled = ENG.value==='torch';
+      const box=document.getElementById('ovinfo'), ck=document.getElementById('ckpt').value;
+      if(ENG.value==='torch' || !ck){ box.innerHTML=''; return; }
+      const r=await fetch('/api/ov/status?ckpt='+encodeURIComponent(ck)); const d=await r.json();
+      if(d.error){ box.textContent=d.error; return; }
+      box.innerHTML = d.status.state==='none'
+        ? '<p class="badge b-warn">이 체크포인트는 OpenVINO 변환이 없습니다 — 모델 탭에서 "OpenVINO 변환" 을 먼저 하세요</p>'
+        : ovTable(d);
+    }
+    async function fitInfo(){
+      const ck=document.getElementById('ckpt').value, box=document.getElementById('fitinfo');
+      if(!ck){ box.innerHTML=''; return; }
+      const d=await (await fetch('/api/rollout/check?ckpt='+encodeURIComponent(ck))).json();
+      if(d.error){ box.textContent=d.error; return; }
+      box.innerHTML='<span class=badge>'+ovEsc(d.policy)+'</span> '
+        +(d.errors||[]).map(x=>'<p class="badge b-bad" style="white-space:normal">'+ovEsc(x)+'</p>').join('')
+        +(d.warnings||[]).map(x=>'<p class="badge b-warn" style="white-space:normal">'+ovEsc(x)+' — 학습 때와 같게 맞추길 권합니다</p>').join('')
+        +(d.needs_task?'<span class=muted> 언어 지시를 쓰는 정책입니다 — 태스크 설명이 동작을 바꿉니다.</span>':'');
+    }
+    document.getElementById('ckpt').addEventListener('change', ()=>{ ovInfo(); fitInfo(); });
+    ovInfo(); fitInfo();
+    async function startRo(){
+      if(!confirm('팔이 즉시 자율 구동됩니다. 주변이 안전한가요?'))return;
+      const b={ckpt:document.getElementById('ckpt').value,
+               duration:document.getElementById('dur').value,
+               task:document.getElementById('task').value,
+               engine:ENG.value, precision:PREC.value};
+      const r=await fetch('/api/rollout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+      const d=await r.json(); if(d.error)alert(d.error); else { if(d.warn&&d.warn.length) alert('전원 점검 — 확인하세요\n\n'+d.warn.join('\n')); location.reload(); }
+    }
+    </script>

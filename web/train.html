@@ -1,0 +1,142 @@
+@@CSS@@@@nav_html@@<div class=wrap>
+    <p class=eyebrow>정책 학습</p><h2>학습</h2>
+    @@projline@@@@run_html@@
+    @@nods@@
+    <form class="card formgrid trainform" onsubmit="startTrain(event)">
+      <label class=f>데이터셋 <select id=ds onchange="polCheck()">@@ds_opts@@</select></label>
+      <label class=f>정책 <select id=policy onchange="polHint()">@@policy_html@@</select></label>
+      <label class=f>출력 이름 <input id=name placeholder="비우면 정책_데이터셋" size=22></label>
+      <label class=f>step 수 <input id=steps value=80000 size=7 oninput="polCheckSoon()"></label>
+      <label class=f>배치 <input id=batch value=8 size=4 oninput="polCheckSoon()"></label>
+      <label class=f>실행 위치 <select id=target onchange="polCheck()"><option value=local>이 기기</option></select></label>
+      <label class=f title="CUDA 에서 메모리·시간 절약. 손실이 튀면 끄세요"><span><input type=checkbox id=amp> AMP</span></label>
+      <button class=primary @@start_disabled@@>학습 시작</button>
+    </form>
+    <p class=muted id=polhint style="margin:-4px 0 6px"></p>
+    <div class=row id=polopts style="margin:0 0 6px"></div>
+    <p id=polcheck style="margin:0 0 6px"></p>
+    <div class=muted id=polest style="margin:0 0 10px;display:none"></div>
+    <div class="muted mono" id=which style="margin-bottom:8px"></div>
+    <p class=muted id=nochart>학습을 시작하면 손실(loss)·기울기·학습률 그래프와 로그가 여기에 나옵니다.</p>
+    <div id=charts style="display:none">
+    <div class=chartbox><canvas id=chart height=90></canvas></div>
+    <div class=chartbox><canvas id=chart2 height=60></canvas></div>
+    </div>
+    <div id=tailbox style="display:none"><p class=eyebrow>로그</p><pre id=tail>...</pre></div>
+    </div>
+    <script src="/vendor/chart/chart.umd.js"></script>
+    <script>
+    const POL=@@pol@@;
+    const MISS=@@miss@@;
+    const POLOPTS=@@polopts@@;
+    const POLSTEPS=@@polsteps@@;
+    const OPTLAB=@@optlab@@;
+    const OPTDEF={ddim:true,nobb:false,aug:true,interp:true,dino:false,flow:false};
+    function polOpts(){ return [...document.querySelectorAll('#polopts input:checked')].map(x=>x.dataset.opt); }
+    let checkSeq=0;
+    async function polCheck(){
+      const q=++checkSeq, el=document.getElementById('polcheck');
+      const u='/api/train/check?dataset='+encodeURIComponent(document.getElementById('ds').value)
+        +'&policy='+document.getElementById('policy').value+'&opts='+polOpts().join(',')
+        +'&target='+encodeURIComponent(document.getElementById('target').value)
+        +'&batch='+encodeURIComponent(document.getElementById('batch').value)+'&steps='+encodeURIComponent(document.getElementById('steps').value);
+      let d; try{ d=await (await fetch(u)).json(); }catch(e){ return; }
+      if(q!==checkSeq) return;
+      el.innerHTML='';
+      if(d.error){ const b=document.createElement('span'); b.className='badge b-bad'; b.textContent=d.error; el.appendChild(b); }
+      (d.warnings||[]).forEach(w=>{ const b=document.createElement('span'); b.className='badge b-warn';
+        b.style.marginRight='6px'; b.textContent=w; el.appendChild(b); });
+      const es=document.getElementById('polest'), e=d.estimate;   // 메모리·시간 예상 (tools_policybench 실측값)
+      es.innerHTML=''; es.style.display=e?'':'none';
+      if(e){ const t=document.createElement('span'); t.textContent=e.text;
+        if(e.level!=='ok'){ t.className='badge '+(e.level==='bad'?'b-bad':'b-warn'); }
+        es.appendChild(t);
+        if((e.hints||[]).length){ const n=document.createElement('div'); n.className='muted'; n.style.fontSize='12px';
+          n.textContent=e.hints.join(' · '); es.appendChild(n); } }
+    }
+    let estT; function polCheckSoon(){ clearTimeout(estT); estT=setTimeout(polCheck,400); }
+    async function installPol(){
+      const p=document.getElementById('policy').value;
+      if(!confirm(p+' 에 필요한 패키지('+MISS[p].join(', ')+')를 설치합니다. 몇 분 걸릴 수 있습니다. 계속할까요?')) return;
+      const r=await fetch('/api/install/'+p,{method:'POST'}); const d=await r.json();
+      if(d.error) alert(d.error); else location.href='/jobs/'+d.job;
+    }
+    (async()=>{   // HF Jobs 하드웨어(가격 포함) — 오프라인이면 '이 기기' 만
+      try{
+        const [f,s]=await Promise.all([fetch('/api/hub/flavors').then(r=>r.json()), fetch('/api/hub/state').then(r=>r.json())]);
+        const sel=document.getElementById('target');
+        (f.flavors||[]).filter(x=>x.accelerator).forEach(x=>{
+          const o=document.createElement('option'); o.value=x.name; o.disabled=!s.ok;
+          o.textContent='HF Jobs · '+x.label+(x.accelerator?' · '+x.accelerator:'')+(x.usd_h!=null?' · $'+x.usd_h.toFixed(2)+'/h':'')+(s.ok?'':' (Hub 로그인 필요)');
+          sel.appendChild(o); });
+      }catch(e){}
+    })();
+    function polHint(){
+      const p=document.getElementById('policy').value, h=document.getElementById('polhint');
+      h.textContent=POL[p]||'';
+      document.getElementById('steps').value=POLSTEPS[p]||80000;
+      const o=document.getElementById('polopts'); o.innerHTML='';
+      (POLOPTS[p]||[]).forEach(k=>{ const l=document.createElement('label'); l.className='muted'; l.title=OPTLAB[k][1]; l.style.marginRight='16px';
+        const c=document.createElement('input'); c.type='checkbox'; c.dataset.opt=k; c.checked=!!OPTDEF[k];
+        c.addEventListener('change',polCheck); l.appendChild(c); l.appendChild(document.createTextNode(' '+OPTLAB[k][0])); o.appendChild(l); });
+      polCheck();
+      if((MISS[p]||[]).length){ const b=document.createElement('button'); b.textContent='필요한 패키지 설치 ('+MISS[p].join(', ')+')';
+        b.style.marginLeft='8px'; b.onclick=e=>{ e.preventDefault(); installPol(); }; h.appendChild(b); }
+    }
+    polHint();
+    async function startTrain(e){
+      e.preventDefault();
+      const b={dataset:document.getElementById('ds').value,name:document.getElementById('name').value,
+               steps:document.getElementById('steps').value,batch:document.getElementById('batch').value,
+               policy:document.getElementById('policy').value,amp:document.getElementById('amp').checked,opts:polOpts(),
+               target:document.getElementById('target').value};
+      if(b.target!=='local' && !confirm('HF 작업에서 학습합니다 (유료, 시간당 요금).\n데이터셋 "'+b.dataset+'" 이 내 계정 비공개 repo 로 먼저 올라갑니다.\n끝나면 허브 탭에서 모델을 받으세요. 계속할까요?')) return;
+      const r=await fetch('/api/train',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+      const d=await r.json();
+      if(d.error){alert(d.error);return;}
+      if(b.name && d.name && d.name!==b.name) alert('출력 폴더가 이미 있어 '+d.name+' 로 저장합니다');
+      location.reload();
+    }
+    async function stopJob(id){
+      if(!confirm('학습을 중지할까요? (한 번 더 누르면 강제종료)'))return;
+      await fetch('/api/kill/'+id,{method:'POST'}); setTimeout(()=>location.reload(),1500);
+    }
+    let chart, chart2;
+    function fmtEta(s){ const h=Math.floor(s/3600), m=Math.floor(s%3600/60); return h?h+'시간 '+m+'분':m+'분'; }
+    async function refresh(){
+      const r=await fetch('/api/trainlog'); const d=await r.json();
+      const p=d.progress;
+      document.getElementById('which').textContent=(d.current||'')
+        +(p?'  ·  step '+p.step+' / '+p.target+' ('+p.pct+'%)'+(p.eta_s!=null?' · 남은 시간 약 '+fmtEta(p.eta_s):''):'');
+      document.getElementById('tail').textContent=d.tail||'';
+      const has=(d.points||[]).length>0;
+      document.getElementById('charts').style.display=has?'':'none';
+      document.getElementById('tailbox').style.display=d.tail?'':'none';
+      document.getElementById('nochart').style.display=(has||d.tail)?'none':'';
+      if(!has && !chart) return;
+      const xs=d.points.map(p=>p[0]),ys=d.points.map(p=>p[1]);
+      if(!window.Chart) return;              // 스크립트를 못 받으면 그래프만 생략
+      if(!chart){chart=new Chart(document.getElementById('chart'),{type:'line',
+        data:{labels:xs,datasets:[{label:'loss',data:ys,borderColor:'#5d9dd6',
+          backgroundColor:'rgba(93,157,214,.08)',fill:true,pointRadius:c=>(c.dataset.data.length<20?3:0),borderWidth:1.5}]},
+        options:{animation:false,
+          scales:{y:{type:'logarithmic',grid:{color:'#28303a'},ticks:{color:'#8b98a7',font:{family:'IBM Plex Mono',size:11}}},
+                   x:{grid:{display:false},ticks:{color:'#5d6a79',font:{family:'IBM Plex Mono',size:10},maxTicksLimit:10}}},
+          plugins:{legend:{display:false}}}});}
+      else{chart.data.labels=xs;chart.data.datasets[0].data=ys;chart.update();}
+      // 기울기 크기(grad norm)·학습률 — 손실이 튀거나 정체될 때 원인 확인용
+      const ex=d.extra||[], ex_x=ex.map(p=>p[0]), g=ex.map(p=>p[1]), lr=ex.map(p=>p[2]);
+      const tick={color:'#8b98a7',font:{family:'IBM Plex Mono',size:11}};
+      if(!chart2){chart2=new Chart(document.getElementById('chart2'),{type:'line',
+        data:{labels:ex_x,datasets:[
+          {label:'grad norm',data:g,borderColor:'#e07a3f',pointRadius:c=>(c.dataset.data.length<20?3:0),borderWidth:1.2,yAxisID:'y'},
+          {label:'lr',data:lr,borderColor:'#6cc070',pointRadius:c=>(c.dataset.data.length<20?3:0),borderWidth:1.2,yAxisID:'y1'}]},
+        options:{animation:false,
+          scales:{y:{grid:{color:'#28303a'},ticks:tick,title:{display:true,text:'grad norm',color:'#8b98a7'}},
+                   y1:{position:'right',grid:{display:false},ticks:{...tick,callback:v=>Number(v).toExponential(1)},title:{display:true,text:'lr',color:'#8b98a7'}},
+                   x:{grid:{display:false},ticks:{color:'#5d6a79',font:{family:'IBM Plex Mono',size:10},maxTicksLimit:10}}},
+          plugins:{legend:{labels:{color:'#8b98a7'}}}}});}
+      else{chart2.data.labels=ex_x;chart2.data.datasets[0].data=g;chart2.data.datasets[1].data=lr;chart2.update();}
+    }
+    refresh(); setInterval(refresh,5000);
+    </script>

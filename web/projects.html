@@ -1,0 +1,122 @@
+
+<style>
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(420px,100%),1fr));gap:14px}
+@media(max-width:560px){.pcard canvas{width:110px}}
+.pcard{display:flex;background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden;min-height:128px}
+.pcard.on{border-color:var(--accent)}
+.pcard canvas{width:170px;height:128px;background:#0b0e12;flex:none;display:block}
+.pcard .pb{padding:12px 14px;flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
+.pcard h3{margin:0;font-size:16px;display:flex;gap:8px;align-items:center}
+.pcard .meta{font-size:12px;color:var(--muted)}
+.pcard .acts{margin-top:auto;display:flex;gap:6px;flex-wrap:wrap}
+.pcard .acts button{padding:5px 10px;font-size:12px}
+.padd{border:1px dashed var(--line);background:transparent;align-items:center;justify-content:center;cursor:pointer;color:var(--muted)}
+.padd:hover{border-color:var(--accent);color:var(--text)}
+.pform{background:var(--surface);border:1px solid var(--accent);border-radius:10px;padding:16px 18px;margin-bottom:14px}
+</style>
+<div class=wrap>
+<p class=eyebrow>태스크별 묶음</p><h2>프로젝트</h2>
+<p class=muted style="max-width:860px">프로젝트는 태스크 하나의 묶음입니다 — 데이터셋, 학습된 모델, 기본 태스크 설명, 그리고 <b>프로젝트 전용 환경</b>
+(기종·한팔/양팔·포트·캘리브레이션·카메라). 새 프로젝트를 만들면 같은 이름의 빈 환경이 생기고, 셋업 마법사에서 팔 연결부터 처음 합니다.
+프로젝트를 <b>열면</b> 그 환경으로 바뀌고, 데이터셋 · 수집 · 학습 · 실행 탭이 그 프로젝트 기준으로 보이며
+새로 수집한 데이터셋과 새로 학습한 모델이 자동으로 들어갑니다. <b>전체</b>를 열면 프로젝트 없이 모두 보입니다 (환경은 그대로).</p>
+<div id=pform></div>
+<div class=pgrid id=pgrid></div>
+<div id=unassigned style="margin-top:22px"></div>
+</div>
+<script>
+@@VTHUMB_JS@@
+const $=id=>document.getElementById(id);
+const E=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function jget(u){ return (await fetch(u)).json(); }
+async function jpost(u,b){ const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})}); return r.json(); }
+const NAME_RE=/^[A-Za-z0-9._-]+$/;
+let V=null;
+function mk(tag,cls,html){ const e=document.createElement(tag); if(cls) e.className=cls; if(html!=null) e.innerHTML=html; return e; }
+function b(label,fn,cls){ const x=mk('button',cls||''); x.textContent=label; x.onclick=fn; return x; }
+function paint(v){
+  if(v.error){ alert(v.error); return; }
+  V=v; const g=$('pgrid'); g.innerHTML='';
+  const add=mk('div','pcard padd','<div style="text-align:center"><div style="font-size:30px;line-height:1">+</div><div>새 프로젝트</div></div>');
+  add.onclick=()=>form(null); g.appendChild(add);
+  const all=mk('div','pcard'+(v.active===''?' on':''));
+  all.innerHTML='<canvas width=170 height=128></canvas><div class=pb><h3>전체'+(v.active===''?' <span class="badge b-ok">열림</span>':'')+'</h3>'
+    +'<div class=meta>프로젝트 구분 없이 모두</div><div class=meta>데이터셋 '+v.all.datasets+' · 에피소드 '+v.all.episodes+' · 학습 출력 '+v.all.models+'</div>'
+    +'<div class=acts></div></div>';
+  all.querySelector('.acts').appendChild(b('열기',()=>open_(''),'primary'));
+  g.appendChild(all);
+  v.projects.forEach(p=>{
+    const on=v.active===p.name;
+    const c=mk('div','pcard'+(on?' on':''));
+    const envWarn = p.env_missing ? ' <span class="badge b-warn">환경 없음 — 열면 새로 만듦</span>'
+      : (p.env && p.env!==v.env ? ' <span class="badge b-warn" title="지금 환경: '+E(v.env)+'">열면 이 환경으로 바뀜</span>' : '');
+    const envInfo = p.env_robot ? ' · '+E((v.robots||{})[p.env_robot]||p.env_robot)+' · '+(p.env_mode==='bimanual'?'양팔':'한팔') : '';
+    c.innerHTML='<canvas width=170 height=128></canvas><div class=pb>'
+      +'<h3><span class=mono>'+E(p.name)+'</span>'+(on?' <span class="badge b-ok">열림</span>':'')+'</h3>'
+      +'<div class=meta>'+(p.task?E(p.task):'<i>태스크 설명 없음</i>')+'</div>'
+      +'<div class=meta>환경 <span class=mono>'+E(p.env||'지정 안 함')+'</span>'+envInfo+envWarn+'</div>'
+      +'<div class=meta>데이터셋 '+p.datasets.length+' · 에피소드 '+p.episodes+' · 모델 '+p.models.length
+      +(p.updated?' · 수정 '+E(p.updated):'')+'</div><div class=acts></div></div>';
+    const a=c.querySelector('.acts');
+    a.appendChild(b('열기',()=>open_(p.name),'primary'));
+    a.appendChild(b('편집',()=>form(p)));
+    a.appendChild(b('삭제',()=>del(p),'danger'));
+    g.appendChild(c);
+    if(p.thumb) vthumb(c.querySelector('canvas'), p.thumb.url, p.thumb.t);
+  });
+  const u=$('unassigned');
+  if(!v.unassigned.length || !v.projects.length){ u.innerHTML=''; return; }
+  u.innerHTML='<p class=eyebrow>프로젝트에 안 들어간 데이터셋</p><div class=card><table id=utbl></table></div>';
+  const t=$('utbl');
+  t.innerHTML='<tr><th>데이터셋</th><th class=num>에피소드</th><th>프로젝트로 옮기기</th></tr>';
+  v.unassigned.forEach(d=>{
+    const tr=mk('tr','','<td class=mono>'+E(d.name)+'</td><td class=num>'+E(d.episodes)+'</td><td></td>');
+    const sel=mk('select'); sel.innerHTML='<option value="">— 선택 —</option>'+v.projects.map(p=>'<option>'+E(p.name)+'</option>').join('');
+    sel.onchange=async()=>{ if(sel.value) paint(await jpost('/api/projects/assign',{kind:'datasets',item:d.name,project:sel.value})); };
+    tr.lastChild.appendChild(sel); t.appendChild(tr);
+  });
+}
+function form(p){
+  const f=$('pform');
+  const robots=Object.entries(V.robots||{}).map(([k,l])=>'<option value="'+E(k)+'">'+E(l)+'</option>').join('');
+  const envPart=p
+    ? '<label class=f>환경 <input value="'+E(p.env||'지정 안 함')+'" size=16 disabled></label>'
+    : '<label class=f>기종 <select id=pf_robot>'+robots+'</select></label>'
+      +'<label class=f>구성 <select id=pf_mode><option value=single>한팔</option><option value=bimanual>양팔</option></select></label>';
+  f.innerHTML='<div class=pform><h3 style="margin:0 0 10px">'+(p?'프로젝트 편집':'새 프로젝트')+'</h3><div class=formgrid>'
+    +'<label class=f>이름 <input id=pf_name size=20 placeholder="dice_cleanup"></label>'
+    +'<label class=f style="flex:1;min-width:300px">기본 태스크 설명 (수집·추론에 쓰임) <input id=pf_task placeholder="Move the dice into the cup"></label>'
+    +envPart+'</div>'
+    +(p?'':'<p class=muted style="margin:10px 0 0">같은 이름의 빈 환경을 만들고 엽니다 — 포트·카메라는 비어 있고 캘리브 id 는 <span class=mono>이름_follower</span> 처럼 프로젝트 전용이라, 셋업 마법사에서 처음부터 연결·캘리브레이션합니다.</p>')
+    +'<div class=toolbar style="margin-top:12px"><button class=primary id=pf_ok>'+(p?'저장':'만들고 셋업 시작')+'</button><button id=pf_no>취소</button></div></div>';
+  $('pf_name').value=p?p.name:''; $('pf_task').value=p?p.task:'';
+  if(!p && $('pf_robot') && V.robot_now) $('pf_robot').value=V.robot_now;
+  $('pf_no').onclick=()=>{ f.innerHTML=''; };
+  $('pf_ok').onclick=async()=>{
+    const name=$('pf_name').value.trim();
+    if(!NAME_RE.test(name)){ alert('이름은 영문/숫자/._- 만'); return; }
+    const body={name:name,old:p?p.name:'',task:$('pf_task').value,activate:!p};
+    if(!p){ body.robot=$('pf_robot').value; body.mode=$('pf_mode').value; }
+    $('pf_ok').disabled=true;
+    let r; try{ r=await jpost('/api/projects/save',body); }finally{ $('pf_ok').disabled=false; }
+    if(r.error){ alert(r.error); return; }
+    if(!p){ location.href='/setup/wizard'; return; }
+    f.innerHTML=''; paint(r);
+  };
+  $('pf_name').focus(); window.scrollTo(0,0);
+}
+async function open_(name){
+  const r=await jpost('/api/projects/activate',{name:name});
+  if(r.error){ alert(r.error); return; }
+  location.href='/';
+}
+async function del(p){
+  const ownEnv=p.env===p.name && !p.env_missing;
+  if(!confirm('프로젝트를 지웁니다: "'+p.name+'"'+(ownEnv?'\n이 프로젝트의 환경도 지웁니다: "'+p.env+'"':'')
+    +'\n데이터셋·모델·캘리브레이션 파일은 지우지 않습니다 (데이터셋·모델은 미분류로 옮겨짐).')) return;
+  const r=await jpost('/api/projects/delete',{name:p.name});
+  if(r.note) alert(r.note);
+  paint(r);
+}
+jget('/api/projects').then(paint);
+</script>

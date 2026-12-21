@@ -1,0 +1,253 @@
+
+<style>
+.rec{display:grid;grid-template-columns:1fr;gap:14px}
+.phase{font-family:var(--mono);font-size:26px;font-weight:600;letter-spacing:.04em}
+.phase.record{color:var(--bad)} .phase.ready{color:var(--warn)} .phase.saving{color:var(--accent)}
+.pbar{height:10px;background:var(--surface2);border-radius:5px;overflow:hidden;margin:8px 0 4px}
+.pbar i{display:block;height:100%;background:var(--accent);transition:width .2s linear}
+.pbar.record i{background:var(--bad)} .pbar.reset i{background:var(--warn)}
+.cams{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px}
+.cams .cw{position:relative;background:#000;border-radius:8px;overflow:hidden}
+.cams img{width:100%;display:block;aspect-ratio:4/3;object-fit:contain;background:#000}
+.cams .cl{position:absolute;top:6px;left:10px;font-family:var(--mono);font-size:11px;
+  letter-spacing:.1em;text-transform:uppercase;color:#cfd8e3;text-shadow:0 0 4px #000}
+.bigkeys{display:flex;gap:12px;flex-wrap:wrap}
+.bigkeys button{flex:1;min-width:150px;padding:18px 10px;font-size:17px}
+.bigkeys button.go{flex:2;background:var(--accent-dim);border-color:var(--accent);color:#dceafe}
+.tchip{font-family:var(--mono);font-size:12px;padding:2px 7px;border-radius:5px;
+  background:var(--surface2);border:1px solid var(--line)}
+.tchip.warn{color:var(--warn);border-color:var(--warn)}
+.tchip.hot{color:var(--bad);border-color:var(--bad)}
+.statline{display:flex;gap:18px;flex-wrap:wrap;font-family:var(--mono);font-size:13px;color:var(--muted)}
+.statline b{color:var(--text)}
+</style>
+<div class=wrap>
+<p class=eyebrow>녹화</p><h2>수집 진행 중</h2>
+<div class=runbar><span class="badge b-run" id=rbadge>session</span>
+  <span class=mono id=jid></span>
+  <span class=mono id=repo style="color:var(--muted)"></span>
+  <button id=mute onclick="toggleMute()" style="margin-left:auto" title="녹화 시작·저장·마지막 3초 신호음">소리 켜짐</button>
+  <button class=danger onclick="stopRec()"
+          title="워커 프로세스를 죽입니다. 정상 종료는 아래 '수집 끝내기'">강제 종료</button></div>
+<div class=rec>
+  <div class=card>
+    <div class=phase id=phase>…</div>
+    <div class=pbar id=pbar><i id=pfill style="width:0%"></i></div>
+    <div class=statline>
+      <span>다음 에피소드 <b id=ep>-</b></span>
+      <span>저장됨 <b id=rec>0</b> / 목표 <b id=nep>-</b></span>
+      <span>경과 <b id=el>0.0</b>s / <b id=plen>-</b>s</span>
+      <span id=lastbox style="display:none">직전 <b id=last></b></span>
+      <span id=hzbox style="display:none">수집 주기 <b id=hz>-</b></span>
+    </div>
+    <p id=hzwarn class="badge b-warn" style="display:none;margin-top:8px;white-space:normal"></p>
+    <p id=camwarn class="badge b-warn" style="display:none;margin-top:8px;white-space:normal"></p>
+    <div class=statline id=temps style="margin-top:6px"></div>
+    <p id=health class=badge style="display:none;margin-top:8px"></p>
+    <p id=err class="badge b-bad" style="display:none;margin-top:10px"></p>
+    <p id=ended style="display:none;margin-top:10px">수집 작업이 끝났습니다 — 위 메시지와 아래 로그를 확인하세요.
+      <button onclick="location.href='/collect'">수집 화면으로</button></p>
+  </div>
+  <div class=cams id=cams></div>
+  <div class=bigkeys id=keys_ready style="display:none">
+    <button class=go onclick="key('s')">&#9679;&nbsp; 녹화 시작 <span class=muted>(Space · s)</span></button>
+    <button id=b_hold onclick="key('p')" style="display:none">&#10074;&#10074;&nbsp; 자동 시작 멈춤 <span class=muted>(p)</span></button>
+    <button class=danger onclick="endRec()">&#9632;&nbsp; 수집 끝내기 <span class=muted>(Esc)</span></button>
+  </div>
+  <div class=bigkeys id=keys_rec style="display:none">
+    <button class=go onclick="key('n')">&#10003;&nbsp; 저장하고 다음 <span class=muted>(Space · n)</span></button>
+    <button onclick="key('r')">&#10007;&nbsp; 버리고 다시 <span class=muted>(&larr; · r)</span></button>
+  </div>
+  <p class=muted id=hint></p>
+  <p class=eyebrow>로그</p><pre id=tail>...</pre>
+</div></div>
+<script>
+const $=id=>document.getElementById(id);
+$('jid').textContent=JID;
+let camsBuilt=false, PH='', lastBeep=-1;
+async function key(k){ await fetch('/api/sendkey/'+JID+'/'+k,{method:'POST'}); }
+/* 신호음 — 화면을 안 보고 팔을 움직이는 동안에도 단계를 알 수 있게 (WebAudio, 파일 없음) */
+let AC=null, MUTE=false;
+try{ MUTE=localStorage.getItem('openmimic_mute')==='1'; }catch(e){}
+function paintMute(){ $('mute').textContent=MUTE?'소리 꺼짐':'소리 켜짐'; }
+function toggleMute(){ MUTE=!MUTE; try{ localStorage.setItem('openmimic_mute',MUTE?'1':'0'); }catch(e){} paintMute(); if(!MUTE) tone([880],0.08); }
+function tone(freqs, dur){
+  if(MUTE) return;
+  try{
+    AC=AC||new (window.AudioContext||window.webkitAudioContext)();
+    if(AC.state==='suspended') AC.resume();
+    let t=AC.currentTime;
+    freqs.forEach(f=>{ const o=AC.createOscillator(), g=AC.createGain(); o.frequency.value=f; o.type='sine';
+      g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(0.25,t+0.01); g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+      o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t+dur+0.02); t+=dur; });
+  }catch(e){}
+}
+document.addEventListener('click',()=>{ if(AC&&AC.state==='suspended') AC.resume(); });   // 브라우저 자동재생 정책
+async function endRec(){
+  if(!confirm('수집을 끝낼까요? 지금까지 저장된 에피소드는 그대로 남습니다.'))return;
+  await key('q');
+}
+async function stopRec(){
+  const L=[
+   '워커를 SIGKILL 로 즉시 죽입니다.','',
+   '• 녹화 중이던 에피소드와 아직 인코딩되지 않은 영상이 사라집니다.',
+   '• 메타가 마무리되지 않아 데이터셋이 안 열릴 수 있습니다 — 데이터셋 탭의 복구로 살릴 수 있습니다.',
+   '• 팔 토크가 켜진 채 남습니다 — 제어 탭에서 토크 OFF 하거나 전원을 내리세요.','',
+   '응답 없는 워커를 끊을 때만 쓰세요.',
+   '정상 종료는 대기 상태의 [수집 끝내기] 입니다.','',
+   '그래도 강제 종료할까요?'];
+  if(!confirm(L.join('\n')))return;
+  const d = await (await fetch('/api/kill/'+JID+'?force=1',{method:'POST'})).json();
+  if(!d.ok) alert('종료 실패 — 이미 죽었거나 pid 를 못 찾았습니다');
+  setTimeout(()=>location.reload(),1500);
+}
+function buildCams(names){
+  const box=$('cams'); box.innerHTML='';
+  names.forEach(n=>{
+    const d=document.createElement('div'); d.className='cw';
+    d.innerHTML='<span class=cl></span><img>';
+    d.querySelector('.cl').textContent=n;
+    d.querySelector('img').src='/stream/'+encodeURIComponent(n);
+    box.appendChild(d);
+  });
+  camsBuilt=names.length>0;
+}
+/* 폴링이 실패하면 조용히 죽지 않고 무엇이 막혔는지 화면에 적고 다음 주기에 다시 시도합니다. */
+let failN=0, polling=false, ENDED=false;
+function paint(d){
+  const s=d.status||{};
+  const ph=s.phase||'starting';
+  const label={starting:'준비 중…',importing:'lerobot 불러오는 중…',devices:'팔 객체 만드는 중…',
+               dataset:'데이터셋 여는 중…',connecting:'팔·카메라 연결 중…',
+               ready:s.auto?('리셋 — '+Math.max(0,Math.ceil((s.phase_len||0)-(s.elapsed||0)))+'초 뒤 자동 녹화'):'대기 — 녹화 시작을 누르세요',
+               record:'● RECORD',saving:'저장 중…',finalizing:'마무리 중…',done:'완료',error:'오류'}[ph]||ph;
+  const PREP={starting:1,importing:1,devices:1,dataset:1,connecting:1};
+  $('phase').textContent=label; $('phase').className='phase '+ph;
+  $('pbar').className='pbar '+ph;
+  const pct = (s.phase_len&&s.elapsed!=null)? Math.min(100, s.elapsed/s.phase_len*100)
+            : PREP[ph] ? 0 : (ph==='record'?0:100);
+  $('pfill').style.width=pct+'%';
+  $('ep').textContent = s.episode==null?'-':s.episode;
+  $('nep').textContent = s.num_episodes==null?'-':s.num_episodes;
+  $('rec').textContent = s.recorded==null?'0':s.recorded;
+  $('el').textContent = s.elapsed==null?'0.0':Number(s.elapsed).toFixed(1);
+  $('plen').textContent = s.phase_len||'-';
+  $('repo').textContent = s.repo_id||'';
+  $('rbadge').textContent = ph==='record' ? 'recording' : ph;
+  $('rbadge').className = 'badge '+(ph==='record'?'b-bad':ph==='ready'?'b-warn':'b-run');
+  $('keys_ready').style.display = ph==='ready' && d.alive ? '' : 'none';
+  $('b_hold').style.display = ph==='ready' && s.auto ? '' : 'none';
+  $('keys_rec').style.display   = ph==='record' && d.alive ? '' : 'none';
+  if(PREP[ph]){
+    const el = s.elapsed||0;
+    $('hint').innerHTML = (ph==='importing'
+        ? '첫 실행은 torch 까지 끌어오느라 <b>수십 초</b> 걸립니다. 멈춘 게 아닙니다.<br>'
+        : ph==='connecting'
+        ? '시리얼 포트와 카메라를 엽니다. 여기서 오래 걸리면 <b>카메라가 다른 프로그램에 잡혀 있거나</b> 포트 경로가 바뀐 것입니다.<br>'
+        : '')
+      + '경과 ' + el.toFixed(0) + '초'
+      + (el > 90 ? ' — 아래 로그를 보세요. 안 풀리면 오른쪽 위 <b>강제 종료</b>.' : '');
+  } else {
+    $('hint').textContent = ph==='ready' && s.auto
+      ? '리셋 시간입니다 — 기록하지 않습니다. 물체와 자세를 제자리에 놓으세요. 시간이 끝나면 다음 녹화가 자동으로 시작됩니다 (더 필요하면 자동 시작 멈춤).'
+      : ph==='ready'
+      ? '기록하지 않습니다. 팔은 리더를 계속 따라가니 물체와 자세를 제자리에 놓고, 준비되면 녹화 시작을 누르세요.'
+      : ph==='record'
+      ? '기록 중입니다. 에피소드 최대(초)가 지나면 자동으로 저장됩니다.'
+      : '';
+  }
+  if(ph!==PH){
+    if(ph==='record') tone([660,880],0.12);          // 녹화 시작 ↑
+    else if(PH==='record' && ph==='saving') tone([660,440],0.12);   // 저장 ↓
+    PH=ph; lastBeep=-1;
+  }
+  if((ph==='record' || (ph==='ready' && s.auto)) && s.phase_len && s.elapsed!=null){
+    const left=Math.ceil(s.phase_len-s.elapsed);
+    if(left<=3 && left>=1 && left!==lastBeep){ lastBeep=left; tone([880],0.07); }   // 마지막 3초
+  }
+  if(s.last){ $('lastbox').style.display=''; $('last').textContent=s.last; }
+  else { $('lastbox').style.display='none'; }
+  // 실제 수집 주기 — 목표보다 낮으면 영상·관절 타임스탬프가 실제보다 빨라져 학습 데이터가 어긋납니다
+  const live=(ph==='record'||ph==='ready')&&s.hz;
+  $('hzbox').style.display=live?'':'none';
+  if(live) $('hz').textContent=s.hz+' / '+s.fps+' Hz';
+  const slow=live&&s.fps&&s.hz<s.fps*0.9;
+  $('hzwarn').style.display=slow?'':'none';
+  if(slow) $('hzwarn').textContent='수집 주기가 목표('+s.fps+' Hz)보다 낮습니다 ('+s.hz+' Hz) — 저장되는 시간이 실제보다 빨라집니다. '
+    +'카메라 형식을 MJPG 로, 해상도를 낮추거나, 카메라를 다른 USB 포트(컨트롤러)로 나눠 꽂아 보세요.';
+  // 카메라 실제 fps — 루프보다 새 프레임이 적게 오면 같은 프레임이 반복 저장됩니다 (2초 평균, 15% 넘게 모자랄 때만)
+  const ch=s.cam_hz||{}, lowc=live?Object.keys(ch).filter(k=>ch[k]<s.hz*0.85):[];
+  $('camwarn').style.display=lowc.length?'':'none';
+  if(lowc.length) $('camwarn').textContent='카메라 실제 fps 가 낮습니다 ('+lowc.map(k=>k+' '+ch[k]+' fps').join(', ')
+    +') — 같은 프레임이 반복 저장됩니다. 그 카메라의 형식을 MJPG 로, 해상도를 낮추거나, 다른 USB 포트(컨트롤러)에 꽂아 보세요. 어두우면 카메라가 노출 때문에 fps 를 낮추기도 합니다.';
+  const tb=$('temps'), t=s.temp||{};
+  const names=Object.keys(t);
+  tb.innerHTML = names.length
+    ? '<span>모터 온도</span>'+names.map(n=>{
+        const v=t[n], c = v>=65?'hot':v>=55?'warn':'';
+        return '<span class="tchip '+c+'">'+n+' '+v+'&deg;</span>';
+      }).join('') + (s.health&&s.health.minvolt!=null?'<span>최저 전압 '+s.health.minvolt+' V</span>':'')
+    : '';
+  const hs=s.health, hb=$('health');
+  if(s.health_stop){ hb.style.display=''; hb.className='badge b-bad';
+    hb.textContent='서보 상태 이상으로 수집을 멈췄습니다 (녹화 중이던 에피소드는 버림): '+s.health_stop; }
+  else if(hs&&hs.msgs&&hs.msgs.length){ hb.style.display=''; hb.className='badge '+(hs.level==='stop'?'b-bad':'b-warn');
+    hb.textContent='서보 상태: '+hs.msgs.join(' · '); }
+  else hb.style.display='none';
+  if(s.err){ $('err').style.display=''; $('err').textContent=s.err; } else { $('err').style.display='none'; }
+  if(!camsBuilt && s.cams && s.cams.length) buildCams(s.cams);
+  $('tail').textContent=d.tail||'';
+  if(!d.alive){
+    // 정상 완료면 수집 화면으로 돌아가고, 오류·서보 이상·비정상 종료면 이유를 읽을 수 있게 이 화면에 남습니다
+    if(ph==='done' && !s.health_stop && !s.err) setTimeout(()=>location.reload(),1200);
+    else if(!ENDED){
+      ENDED=true; $('ended').style.display='';
+      if(ph!=='error' && ph!=='done'){ $('phase').textContent='중단됨 (비정상 종료)'; $('phase').className='phase error'; }
+    }
+  }
+}
+async function refresh(){
+  if(polling||ENDED) return;          /* 느려도 요청이 쌓이지 않게 · 끝난 작업은 더 묻지 않음 */
+  polling=true;
+  let d;
+  try{
+    const ac=new AbortController();
+    const to=setTimeout(()=>ac.abort(), 5000);
+    const r=await fetch('/api/record_status/'+JID,{signal:ac.signal,cache:'no-store'});
+    clearTimeout(to);
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    d=await r.json();
+  }catch(e){
+    failN++;
+    $('phase').textContent='서버 응답 없음';
+    $('phase').className='phase error';
+    $('err').style.display='';
+    $('err').textContent='OpenMimic 서버가 응답하지 않습니다 ('+failN+'회) — '
+      +(e.name==='AbortError'?'5초 초과':String(e&&e.message||e))
+      +'. 터미널에서 openmimic.log 를 확인하세요.';
+    polling=false; return;
+  }
+  failN=0;
+  try{ paint(d); }
+  catch(e){
+    $('err').style.display='';
+    $('err').textContent='화면 갱신 오류: '+(e&&e.message||e);
+    console.error(e);
+  }
+  finally{ polling=false; }
+}
+refresh(); setInterval(refresh,500);
+paintMute();
+document.addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT'||e.target.tagName==='TEXTAREA')return;
+  if(e.ctrlKey||e.metaKey||e.altKey||e.repeat)return;      // Ctrl+R(새로고침) 이 '버리고 다시' 로 가지 않게
+  if(AC&&AC.state==='suspended') AC.resume();
+  // 한글 입력 상태('ㄴ')·CapsLock('S') 에서도 되도록 물리 키(code)로 봅니다. 단계에 맞지 않는 키는 워커가 무시합니다
+  const lk={KeyS:'s',KeyN:'n',KeyR:'r',KeyP:'p'}[e.code];
+  if(lk){ key(lk); return; }
+  // 큰 키 한 벌: Space/→ = 다음 단계(대기→녹화, 녹화→저장), ←/Backspace = 버리고 다시, Esc = 수집 끝내기
+  if(e.key===' '||e.key==='ArrowRight'){ e.preventDefault(); if(PH==='ready') key('s'); else if(PH==='record') key('n'); }
+  else if(e.key==='ArrowLeft'||e.key==='Backspace'){ e.preventDefault(); if(PH==='record') key('r'); }
+  else if(e.key==='Escape'){ if(PH==='ready') endRec(); }
+});
+</script>

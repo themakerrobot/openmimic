@@ -1,0 +1,804 @@
+
+<style>
+.armcard{background:var(--surface);border:1px solid var(--line);border-radius:10px;
+  padding:16px 18px;margin-bottom:14px}
+.armcard h3{margin:0 0 12px;font-family:var(--mono);font-size:12px;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--accent)}
+.slot{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.slot .role{font-family:var(--mono);font-size:12px;width:74px;color:var(--muted)}
+.slot input.port{flex:1;min-width:240px;font-family:var(--mono);font-size:12.5px}
+.slot input.cid{width:130px;font-family:var(--mono);font-size:12.5px}
+.tiny{font-size:11px;color:var(--dim);font-family:var(--mono)}
+.camthumb{width:160px;height:120px;object-fit:cover;background:#000;border-radius:6px;display:block;
+  border:1px solid var(--line)}
+.camthumb.noimg{display:flex;align-items:center;justify-content:center;color:var(--dim);
+  font-family:var(--mono);font-size:11px}
+.stagebox{background:var(--surface);border:1px solid var(--accent);border-radius:10px;padding:16px 18px}
+.stagebox h3{margin:0 0 6px;font-size:15px}
+.stagebox .inst{color:var(--muted);margin:0 0 12px;line-height:1.7}
+</style>
+<div class=wrap>
+<p class=eyebrow>하드웨어 설정</p><h2>포트·카메라</h2>
+<div id=busywarn></div>
+<div class="card needcard wizcard"><div class=needtxt><b>처음이거나 팔을 새로 연결했다면 — 셋업 마법사</b>
+  <span class=muted>포트 찾기 → 진단 → 캘리브레이션 → 3D 확인을 팔 하나씩 안내합니다. 이 화면은 카메라 등록과 세부 설정용입니다.</span></div>
+  <a class="btnlink primary" href="/setup/wizard">셋업 마법사 시작</a></div>
+
+<p class=eyebrow>1 · 기종 · 모드</p>
+<div class=toolbar>
+  <span class=muted>기종</span>
+  <button id=r_so101 onclick="setRobot('so101')">SO-ARM101</button>
+  <button id=r_omx onclick="setRobot('omx')">OMX</button>
+  <span style="width:14px"></span><span class=muted>구성</span>
+  <button id=b1 onclick="setMode('single')">한팔</button>
+  <button id=b2 onclick="setMode('bimanual')">양팔 (left / right)</button>
+  <span class=muted id=modehint></span>
+</div>
+<div id=arms></div>
+
+<p class=eyebrow>2 · USB 시리얼 포트</p>
+<div class=card>
+  <div class=toolbar>
+    <button onclick="withBusy(this,loadPorts)">다시 스캔</button>
+    <button id=bwatch class=primary onclick="withBusy(this,toggleWatch)">포트 감시 시작 (팔 판별)</button>
+    <span class=muted>감시를 켜고 팔 하나를 손으로 움직이면 그 포트의 travel 이 올라갑니다.</span>
+    <p class="badge b-warn" style="margin:8px 0 0">감시는 모든 포트의 토크를 끕니다 —
+      팔로워가 들려 있으면 그대로 주저앉습니다. 팔을 받치거나 내려놓고 시작하세요.</p>
+  </div>
+  <table id=porttbl></table>
+  <details class=more style="margin-top:10px"><summary>자세히 — travel · probe · 포트 경로(by-id / by-path)</summary>
+  <p class=muted style="margin-top:6px">
+    전기적으로는 leader/follower 를 구분할 수 없어서, 손으로 움직여 보는 것이 확실한 판별 방법입니다.
+    travel = 감시 시작 이후 엔코더가 움직인 최대 폭(tick, 4096 = 1바퀴).
+    probe 는 1 Mbps 기본 보드레이트만 봅니다 — 응답이 없으면 <b>전체 스캔</b>으로 보드레이트를 찾으세요.
+    <b>1,2,3,4,5,6</b> 이 다 뜨면 모터 ID 세팅은 건너뛰어도 됩니다.<br>
+    @@TEXT_port_note_html@@
+  </p></details>
+</div>
+
+<details class=adv><summary>2b · 모터 ID 세팅 — 새 팔을 조립했을 때만</summary>
+<div class=card>
+  <p class=muted style="margin-top:0">새 STS3215 는 전부 ID 1 입니다. probe 에서 <b>1,2,3,4,5,6</b> 이 다 뜨면 이 단계는 건너뛰세요.
+  하나만 뜨거나 응답이 없으면 여기서 ID 를 씁니다 — <b>모터를 한 개씩만 보드에 꽂아</b> 순서대로 진행합니다
+  (여러 개가 같은 ID 1 로 붙어 있으면 응답이 충돌합니다).</p>
+  <div class=toolbar>
+    <select id=msport></select> <select id=msrole title="OMX 는 팔로워(ID 11~16)와 리더(ID 1~6) 모터 구성이 다릅니다"><option value=follower>팔로워</option><option value=leader>리더</option></select>
+    <button id=msstart class=primary onclick="withBusy(this,msStart)">모터 ID 세팅 시작</button>
+  </div>
+  <div id=msbox></div>
+</div></details>
+
+<details class=adv><summary>2c · 팔 불량 점검 — 팔이 이상할 때</summary>
+<div class=card>
+  <p class=muted style="margin-top:0">팔 하나(보드 하나)씩 점검합니다. 기본 점검은 서보에 <b>아무것도 쓰지 않습니다</b> —
+  모터 응답·모델, 보호 플래그(과열·과부하·과전류·전압·각도센서), 전원 계통(5V/12V)과 전압, 온도,
+  가만히 있을 때 엔코더 흔들림, 통신 누락을 봅니다.
+  <b>손으로 쓸기</b>를 켜면 토크를 끄고(팔이 처짐) 관절을 손으로 끝까지 움직여 엔코더 튐과 걸림을 봅니다.
+  모터를 구동하는 시험은 없습니다.</p>
+  <div class=toolbar>
+    <select id=acport onchange="acRoleFromPort()"></select>
+    <select id=acrole>
+      <option value="">역할 모름 (전원 계통 판정 생략)</option>
+      <option value=follower>팔로워</option>
+      <option value=leader>리더 — 12V 로 읽히면 즉시 경고</option>
+    </select>
+    <label class=tiny style="display:flex;gap:6px;align-items:center">
+      <input type=checkbox id=acsweep> 손으로 쓸기 포함</label>
+    <button id=acstart class=primary onclick="withBusy(this,acStart)">점검 시작</button>
+  </div>
+  <div id=acbox></div>
+</div></details>
+
+<p class=eyebrow id=cameras>3 · 카메라</p>
+<div class=card>
+  <div class=toolbar>
+    <button onclick="withBusy(this,loadCams)">카메라 스캔</button>
+    <span class=muted>연결된 카메라를 한 장씩 찍어 보여 줍니다 — 어느 장치가 어느 카메라인지 화면으로 확인하세요.</span>
+  </div>
+  <table id=camtbl></table>
+  <div style="margin-top:16px">
+    <p class=eyebrow>등록된 카메라</p>
+    <table id=curcamtbl></table>
+    <details class=more style="margin-top:8px"><summary>자세히 — 장치 경로 · 양팔 카메라 이름</summary>
+    <p class=muted style="margin-top:6px">스캔은 카메라 수에 따라 몇 초 걸리고, 제어·수집 중에는 막힙니다.
+    시리얼 번호가 있는 카메라는 by-id, 없으면(같은 모델 2개가 겹침) by-path 라 그때는 같은 USB 구멍에 꽂아야 합니다.
+    양팔이면 팔 카메라 키에 <span class=mono>left_</span> /
+    <span class=mono>right_</span> 접두사가 붙고, 공용 카메라(top)는 접두사 없이 그대로 갑니다 —
+    lerobot <span class=mono>bi_so_follower</span> 규칙과 같습니다.</p></details>
+  </div>
+</div>
+
+<p class=eyebrow>4 · 기타</p>
+<div class=card>
+  <div class=formgrid>
+    <label class=f>초당 프레임 (fps) <input id=fps size=5></label>
+    <label class=f style="flex:1;min-width:240px">기본 태스크 설명 <input id=task></label>
+  </div>
+  <details class=more style="margin-top:10px"><summary>고급 — robot_id · 한 번에 움직일 최대 크기 · 캘리브레이션 파일 위치</summary>
+  <div class=formgrid style="margin-top:8px">
+    <label class=f>로봇 id (robot_id) <input id=robot_id size=12></label>
+    <label class=f title="SO-ARM101 은 °, OMX 는 -100~100 단위 (1 ≈ 1.8°)">한 번에 움직일 최대 크기 (max_relative_target · SO: ° / OMX: 1≈1.8°, 비우면 미사용) <input id=mrt size=6></label>
+  </div>
+  <div id=calib></div>
+  <p class=muted id=platinfo style="margin:8px 0 0"></p>
+  </details>
+</div>
+
+<div class=toolbar>
+  <button class=primary onclick="save()">설정 저장 &amp; 적용</button>
+  <span class=muted id=savemsg></span>
+</div>
+
+<details class=adv id=envcard style="margin-top:22px"><summary>고급 — 장비 구성(환경) 파일 관리</summary>
+<div class=card>
+  <p class=muted style="margin-top:0">프로젝트를 만들면 같은 이름의 장비 구성(포트·캘리브 id·카메라·fps)이 자동으로 생기고, 프로젝트를 열면 그 구성으로 바뀝니다.
+  보통은 손댈 필요가 없습니다. 위의 설정 저장은 지금 쓰는 구성에 반영됩니다.</p>
+  <table id=envtbl></table>
+  <div class=toolbar style="margin-top:10px">
+    <button onclick="envSaveAs()">저장된 지금 구성을 새 환경으로 복사</button>
+    <span class=muted id=envmsg></span>
+  </div>
+</div></details>
+<details class=more><summary>현재 설정 파일 보기 (openmimic_config.json)</summary><pre id=cfgdump></pre></details>
+</div>
+<script>
+let CFG=null, PORTS=[], VCAMS=[], WATCHING=false, timer=null, LASTWATCH=null;
+const $=id=>document.getElementById(id);
+if(location.hash==='#envcard'){ const ec=$('envcard'); if(ec) ec.open=true; }   // 예전 링크(/setup#envcard)로 오면 고급 칸을 펼침
+const E=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const dirty=m=>{ $('savemsg').innerHTML='<span class=b-warn>'+E(m)+' — 저장 버튼을 눌러야 적용됩니다</span>'; };
+
+async function jget(u){ return (await fetch(u)).json(); }
+async function jpost(u,b){
+  const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},
+                        body:JSON.stringify(b||{})});
+  return r.json();
+}
+
+/* 보드에 USB 시리얼이 없으면 by-id 가 같은 모델끼리 겹칩니다 → by-path 우선 */
+function stableOf(p){
+  const hasSn = p.usb && p.usb.serial;
+  return (hasSn ? (p.by_id || p.by_path) : (p.by_path || p.by_id)) || p.dev;
+}
+function sameDev(a,b){
+  if(!a||!b) return false;
+  if(a===b) return true;
+  const f=x=>{ if(/^com[0-9]+$/i.test(x)) x=x.toUpperCase();      /* Windows: 손으로 넣은 com5 = COM5 */
+    const p=PORTS.find(q=>q.dev===x||q.by_id===x||q.by_path===x); return p?p.dev:x; };
+  return f(a)===f(b);
+}
+
+async function boot(){
+  const s=await jget('/api/setup/state');
+  CFG=s.config; PORTS=s.ports;
+  $('platinfo').textContent='기기 플랫폼: '+(s.platform||'-');
+  $('busywarn').innerHTML = s.busy ? '<p class="badge b-warn">'+E(s.busy)+' — 저장/감시가 막힙니다</p>' : '';
+  $('robot_id').value=CFG.robot_id||''; $('fps').value=CFG.fps||30;
+  $('mrt').value=(CFG.max_relative_target==null?'':CFG.max_relative_target);
+  $('task').value=CFG.default_task||'';
+  renderArms(); renderPorts(); renderCurCams(); renderCalib(s.calib); dump();
+  fillMsPorts(); msRefresh(); fillAcPorts(); acLoad(); envLoad();
+}
+function dump(){ $('cfgdump').textContent=JSON.stringify(CFG,null,2); }
+
+/* ---------- 팔 ---------- */
+async function setRobot(r){
+  // 기종 전환 — 보드가 달라 포트는 비웁니다. 캘리브레이션 파일은 기종별 폴더라 섞이지 않습니다
+  if((CFG.robot||'so101')===r) return;
+  const unsaved=$('savemsg').textContent.indexOf('저장 버튼')>=0;
+  if(!confirm((r==='omx'?'OMX':'SO-ARM101')+' 로 바꿉니다. 지정된 포트는 비웁니다. '+(unsaved?'저장하지 않은 변경은 버려집니다. ':'')+'바로 적용할까요?')) return;
+  let x;
+  try{ x=await (await fetch('/api/wizard/robot',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({robot:r})})).json(); }
+  catch(e){ alert('기종 변경 실패: '+e); return; }
+  if(x.error){ alert(x.error); return; }
+  location.reload();
+}
+async function setMode(m){
+  // 셋업 마법사와 같은 서버 규칙으로 바로 적용합니다 (id 변경 + 같은 팔 캘리브레이션 파일 복사)
+  if(CFG.mode===m) return;
+  const unsaved=$('savemsg').textContent.indexOf('저장 버튼')>=0;
+  const msg=(m==='single'?'양팔 → 한팔: 왼팔(left)만 남기고 오른팔 설정(포트·카메라)을 지웁니다. '
+                         :'한팔 → 양팔: 지금 팔이 left 가 되고 right 칸이 새로 생깁니다. ')
+            +(unsaved?'저장하지 않은 변경은 버려집니다. ':'')+'바로 적용할까요?';
+  if(!confirm(msg)) return;
+  let r;
+  try{ r=await (await fetch('/api/wizard/mode',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:m})})).json(); }
+  catch(e){ alert('모드 변경 실패: '+e); return; }
+  if(r.error){ alert(r.error); return; }
+  if(r.copied&&r.copied.length) alert('같은 팔의 캘리브레이션 파일을 새 이름으로 복사했습니다: '+r.copied.join(', '));
+  location.reload();
+}
+
+function renderArms(){
+  const bi=CFG.mode==='bimanual';
+  $('b1').className=bi?'':'primary';
+  $('b2').className=bi?'primary':'';
+  const omx=(CFG.robot||'so101')==='omx';
+  $('r_so101').className=omx?'':'primary'; $('r_omx').className=omx?'primary':'';
+  const T=omx?{f:'omx_follower',l:'omx_leader',bf:'bi_omx_follower',bl:'bi_omx_leader'}
+             :{f:'so101_follower',l:'so101_leader',bf:'bi_so_follower',bl:'bi_so_leader'};
+  $('modehint').innerHTML = bi
+    ? '양팔 = lerobot <span class=mono>'+T.bf+'</span> / <span class=mono>'+T.bl+'</span>. '
+      +'calib id 는 같은 이름에 _left / _right 를 붙여야 합니다 (lerobot 이 {id}_left 로 파일을 찾습니다).'
+    : '한팔 = lerobot <span class=mono>'+T.f+'</span> / <span class=mono>'+T.l+'</span>.';
+  const box=$('arms'); box.innerHTML='';
+  CFG.arms.forEach(a=>{
+    const d=document.createElement('div'); d.className='armcard';
+    d.innerHTML='<h3>'+E(a.side)+'</h3>';
+    ['follower','leader'].forEach(role=>{
+      const row=document.createElement('div'); row.className='slot';
+      row.innerHTML='<span class=role>'+role+'</span>';
+      const ip=document.createElement('input'); ip.className='port';
+      ip.placeholder='비어 있음 — 아래 2번 표의 역할 드롭다운으로 지정하면 자동으로 채워집니다 (직접 입력도 가능)';
+      ip.value=a[role+'_port']||'';
+      ip.style.borderColor = ip.value ? 'var(--ok)' : 'var(--line)';
+      ip.onchange=()=>{ a[role+'_port']=ip.value.trim(); paintRoles(); renderArms(); dump(); dirty('포트 변경'); };
+      const lb=document.createElement('span'); lb.className='tiny';
+      lb.textContent = CFG.mode==='bimanual' ? 'calib id (X_left / X_right)' : 'calib id';
+      const id=document.createElement('input'); id.className='cid'; id.value=a[role+'_id']||'';
+      id.onchange=()=>{ a[role+'_id']=id.value.trim(); dump(); dirty('캘리브 id 변경'); };
+      row.appendChild(ip); row.appendChild(lb); row.appendChild(id);
+      d.appendChild(row);
+    });
+    /* 3D 뷰 전용 배치 — 제어·수집 데이터와 무관합니다 */
+    a.view = a.view || {x:0, y:(a.side==='left'?0.12:a.side==='right'?-0.12:0), yaw_deg:0};
+    const vr=document.createElement('div'); vr.className='slot';
+    vr.innerHTML='<span class=role>3D 배치</span>';
+    [['x','앞뒤(m, + 앞)'],['y','좌우(m, + 왼쪽)'],['yaw_deg','회전(°, + 좌회전)']].forEach(f=>{
+      const k=f[0];
+      const lb=document.createElement('span'); lb.className='tiny'; lb.textContent=f[1];
+      const inp=document.createElement('input'); inp.size=6; inp.value=a.view[k];
+      inp.style.width='80px'; inp.style.fontFamily='var(--mono)';
+      inp.onchange=()=>{ a.view[k]=parseFloat(inp.value)||0; dump(); dirty('3D 배치 변경'); };
+      vr.appendChild(lb); vr.appendChild(inp);
+    });
+    const note=document.createElement('span'); note.className='tiny';
+    note.textContent='3D 화면 표시용 — 제어·데이터에는 영향 없음';
+    vr.appendChild(note);
+    const vd=document.createElement('details'); vd.className='more';
+    vd.innerHTML='<summary>3D 배치 (화면 표시용)</summary>';
+    vd.appendChild(vr);
+    d.appendChild(vd);
+    box.appendChild(d);
+  });
+}
+
+/* ---------- 포트 ---------- */
+function slotOf(dev){
+  for(const a of CFG.arms)
+    for(const role of ['follower','leader'])
+      if(sameDev(a[role+'_port'],dev)) return a.side+'|'+role;
+  return '';
+}
+function assign(dev,val){
+  const stable=stableOf(PORTS.find(p=>p.dev===dev)||{dev});
+  CFG.arms.forEach(a=>['follower','leader'].forEach(r=>{
+    if(sameDev(a[r+'_port'],dev)) a[r+'_port']='';
+  }));
+  if(val){
+    const [side,role]=val.split('|');
+    const a=CFG.arms.find(x=>x.side===side);
+    if(a) a[role+'_port']=stable;
+  }
+  renderArms(); paintRoles(); dump(); dirty('포트 지정');
+}
+
+/* 표는 포트 목록·모드가 바뀔 때만 다시 만들고, 감시 중에는 값만 덮어씁니다.
+   매번 다시 그리면 열어 둔 <select> 가 닫혀서 역할을 고를 수 없습니다. */
+const ROWS={};          // dev -> {idCell, travelCell, sel}
+let PROBE={};           // dev -> probe 결과 HTML (다시 그려도 유지)
+
+function renderPorts(){
+  const t=$('porttbl');
+  t.innerHTML='<tr><th>장치</th><th>USB</th><th class=num>모터 ID</th>'
+             +'<th class=num>움직임(travel)</th><th>역할</th><th></th></tr>';
+  Object.keys(ROWS).forEach(k=>delete ROWS[k]);
+  if(!PORTS.length){
+    t.innerHTML+='<tr><td colspan=6 class=muted>시리얼 장치가 없습니다 — '
+                +'@@TEXT_no_ports2_js@@</td></tr>';
+    return;
+  }
+  PORTS.forEach(p=>{
+    const stable=stableOf(p);
+    const sn=p.usb&&p.usb.serial;
+    const usb=(p.usb&&p.usb.vid)
+      ? E(p.label)+'<br><span class="muted mono" style="font-size:11px">'+E(p.usb.vid)+':'+E(p.usb.pid)
+        +(sn?' sn='+E(p.usb.serial):' <b class=b-warn>sn 없음</b>')+'</span>'
+      : '<span class=muted>-</span>';
+
+    const tr=document.createElement('tr');
+    const c1=document.createElement('td'); c1.className='mono';
+    c1.innerHTML=E(p.dev)+(stable!==p.dev?'<br><span class="tiny">'+E(stable)+'</span>':'');
+    const c2=document.createElement('td'); c2.innerHTML=usb;
+    const c3=document.createElement('td'); c3.className='num';
+    c3.innerHTML=PROBE[p.dev]||'-';
+    const c4=document.createElement('td'); c4.className='num'; c4.innerHTML='-';
+
+    const c5=document.createElement('td');
+    const sel=document.createElement('select');
+    const opts=[['','미지정']];
+    CFG.arms.forEach(a=>{
+      opts.push([a.side+'|follower', (CFG.arms.length>1?a.side+' ':'')+'follower']);
+      opts.push([a.side+'|leader',   (CFG.arms.length>1?a.side+' ':'')+'leader']);
+    });
+    opts.forEach(([v,l])=>{
+      const o=document.createElement('option'); o.value=v; o.textContent=l; sel.appendChild(o);
+    });
+    sel.value=slotOf(p.dev);
+    sel.onchange=()=>assign(p.dev,sel.value);
+    c5.appendChild(sel);
+
+    const c6=document.createElement('td'); c6.style.textAlign='right';
+    c6.appendChild(btn('probe',()=>doProbe(p.dev,false)));
+    c6.appendChild(btn('전체 스캔',()=>doProbe(p.dev,true)));
+
+    [c1,c2,c3,c4,c5,c6].forEach(c=>tr.appendChild(c));
+    t.appendChild(tr);
+    ROWS[p.dev]={idCell:c3, travelCell:c4, sel:sel};
+  });
+  paintWatch();
+}
+
+/* 감시 상태만 갱신 — DOM 구조는 건드리지 않음 */
+function paintWatch(){
+  const st=LASTWATCH;
+  PORTS.forEach(p=>{
+    const r=ROWS[p.dev]; if(!r) return;
+    const w=st?st[p.dev]:null;
+    const spans=(w&&w.span)?Object.values(w.span):[];
+    const travel=spans.length?Math.max.apply(null,spans):null;
+    r.travelCell.innerHTML=(travel==null)?'-':'<b>'+travel+'</b>';
+    r.travelCell.style.color=(travel!=null&&travel>60)?'var(--ok)':'';
+    if(w&&w.err) r.idCell.innerHTML='<span class=b-bad title="'+E(w.err)+'">err</span>';
+    else r.idCell.innerHTML=PROBE[p.dev]||'-';
+  });
+}
+
+/* 역할 select 값만 갱신 — 다시 그리지 않음 */
+function paintRoles(){
+  PORTS.forEach(p=>{ const r=ROWS[p.dev]; if(r) r.sel.value=slotOf(p.dev); });
+}
+
+/* 클릭 즉시 잠그고 라벨을 바꿉니다 — 스캔·probe 는 몇 초 걸려서
+   피드백이 없으면 "눌러도 아무 일 없다" 로 보입니다. */
+async function withBusy(el, fn){
+  if(el){ el.disabled=true; el.dataset.t=el.textContent; el.textContent='처리 중…'; }
+  try{ return await fn(); }
+  catch(e){ alert('실패: '+(e&&e.message||e)); }
+  finally{
+    // 콜백이 라벨을 바꿨으면(예: 감시 시작 → 감시 중지) 그대로 둡니다.
+    if(el && el.isConnected){
+      el.disabled=false;
+      if(el.dataset.t && el.textContent==='처리 중…') el.textContent=el.dataset.t;
+    }
+  }
+}
+function btn(label,fn,cls){
+  const b=document.createElement('button'); b.textContent=label;
+  if(cls)b.className=cls; b.style.marginLeft='6px';
+  b.onclick=()=>withBusy(b, ()=>Promise.resolve(fn()));
+  return b;
+}
+function noimg(text){
+  const d=document.createElement('div'); d.className='camthumb noimg'; d.textContent=text; return d;
+}
+/* 인라인 onerror 는 따옴표 escape 가 꼬이기 쉬워 DOM 으로 만듭니다 */
+function thumb(dev, ts, failText){
+  const img=document.createElement('img');
+  img.className='camthumb';
+  img.src='/api/setup/camsnap?dev='+encodeURIComponent(dev)+'&t='+ts;
+  img.onerror=function(){ img.replaceWith(noimg(failText)); };
+  return img;
+}
+
+async function loadPorts(){ PORTS=(await jget('/api/setup/ports')).ports; PROBE={}; renderPorts(); fillMsPorts(); fillAcPorts(); }
+
+async function doProbe(dev,full){
+  const r=ROWS[dev]; if(!r) return;
+  r.idCell.textContent='...';
+  const d=await jpost('/api/setup/probe',{port:dev,full:full});
+  let html;
+  if(d.error){
+    html='<span class=b-bad title="'+E(d.error)+'">실패</span>';
+  }else if(full){
+    const parts=Object.keys(d.baudrates).map(b=>b+': ['+d.baudrates[b].join(',')+']');
+    html=parts.length?parts.map(E).join('<br>'):'<span class=muted>없음</span>';
+  }else{
+    html=d.ids.length
+      ? '<span class="badge '+(d.ids.length===6?'b-ok':'b-warn')+'">'+d.ids.join(',')+'</span>'
+      : '<span class=muted>응답 없음</span>';
+  }
+  PROBE[dev]=html; r.idCell.innerHTML=html;
+}
+
+async function toggleWatch(){
+  if(WATCHING){ await stopWatch(); return; }
+  const d=await jpost('/api/setup/watch',{ports:PORTS.map(p=>p.dev)});
+  if(d.error){ alert(d.error); return; }
+  WATCHING=true; clearWatch();
+  $('bwatch').textContent='감시 중지'; $('bwatch').className='danger';
+  timer=setInterval(async()=>{
+    const s=await jget('/api/setup/watch');
+    if(s.on){ LASTWATCH=s.state; paintWatch(); }
+  },400);
+}
+async function stopWatch(){
+  clearInterval(timer); timer=null; WATCHING=false;
+  $('bwatch').textContent='포트 감시 시작 (팔 판별)'; $('bwatch').className='primary';
+  await jpost('/api/setup/watch/stop');
+}
+/* 감시 재시작 시 이전 travel 이 남지 않게 */
+function clearWatch(){ LASTWATCH=null; paintWatch(); }
+addEventListener('pagehide',()=>{ if(WATCHING) navigator.sendBeacon('/api/setup/watch/stop'); });
+
+/* ---------- 모터 ID 세팅 ---------- */
+let MS=null, mstimer=null;
+function fillMsPorts(){
+  const sel=$('msport'); const cur=sel.value; sel.innerHTML='';
+  PORTS.forEach(p=>{ const o=document.createElement('option'); o.value=p.dev; o.textContent=p.dev+(p.usb&&p.usb.product?'  ('+p.usb.product+')':''); sel.appendChild(o); });
+  if(cur) sel.value=cur;
+}
+async function msStart(){
+  const port=$('msport').value; if(!port){ alert('포트를 고르세요'); return; }
+  if(!confirm('모터를 한 개씩만 보드에 연결한 상태여야 합니다. 시작할까요?')) return;
+  const r=await jpost('/api/setup/motors/start',{port:port, role:$('msrole').value});
+  if(r.error){ alert(r.error); }
+  msRefresh(); if(!mstimer) mstimer=setInterval(msRefresh,1000);
+}
+async function msWrite(){
+  const b=document.querySelector('#msbox button.primary'); if(b) b.disabled=true;
+  const r=await jpost('/api/setup/motors/write',{name:MS&&MS.current}); msRefresh();
+}
+async function msCancel(){ await jpost('/api/setup/motors/cancel'); msRefresh(); }
+async function msRefresh(){
+  MS=await jget('/api/setup/motors');
+  const box=$('msbox');
+  if(MS.stage==='idle'){ box.innerHTML=''; if(mstimer){clearInterval(mstimer); mstimer=null;} return; }
+  const doneList=MS.done.map(d=>'<span class="badge b-ok">'+E(d.name)+' = ID '+d.id+'</span>').join(' ');
+  let h='<div style="margin-top:6px">'+(doneList||'<span class=muted>아직 기록된 모터 없음</span>')+'</div>';
+  if(MS.stage==='running'){
+    const n=MS.idx+1, total=MS.order.length, targetId=E(MS.current_id);
+    h+='<div class=stagebox style="margin-top:12px"><h3>'+n+' / '+total+' · <span class=mono>'+E(MS.current)+'</span> → ID '+targetId+'</h3>'
+      +'<p class=inst>보드에 <b>'+E(MS.current)+'</b> 모터 <b>하나만</b> 연결하고 전원이 들어온 상태에서 아래 버튼을 누르세요. '
+      +'다른 모터는 케이블을 빼 두세요. 이미 ID 를 쓴 모터도 아직 붙이지 마세요.</p>'
+      +(MS.err?'<p class="badge b-bad">'+E(MS.err)+'</p>':'')
+      +(MS.last?'<p class="mono muted" style="font-size:12px">'+E(MS.last)+'</p>':'')
+      +'<div class=toolbar><button class="primary big" onclick="msWrite()">ID '+targetId+' 쓰기</button>'
+      +'<button class=danger onclick="msCancel()">중단</button></div></div>';
+  }else if(MS.stage==='done'){
+    h+='<p class="badge b-ok" style="margin-top:10px">6개 모터 ID 세팅 완료 — 이제 모터를 전부 데이지체인으로 연결하고 probe 로 1~6 확인 → 캘리브레이션 탭</p>'
+      +'<div class=toolbar><button onclick="msCancel()">닫기</button></div>';
+    if(mstimer){clearInterval(mstimer); mstimer=null;}
+  }else if(MS.stage==='error'){
+    h+='<p class="badge b-bad" style="margin-top:10px">'+E(MS.err)+'</p><div class=toolbar><button onclick="msCancel()">닫기</button></div>';
+    if(mstimer){clearInterval(mstimer); mstimer=null;}
+  }
+  box.innerHTML=h;
+}
+addEventListener('pagehide',()=>{ if(MS&&MS.stage==='running') navigator.sendBeacon('/api/setup/motors/cancel'); });
+
+/* ---------- 환경 ---------- */
+function portTail(p){ if(!p) return '-'; const t=p.split('/').pop(); return t.length>24?'…'+t.slice(-22):t; }
+async function envLoad(){ envPaint(await jget('/api/envs')); }
+function envPaint(d){
+  const t=$('envtbl'); if(!t||!d||!d.envs) return;
+  let h='<tr><th>환경</th><th>기종 · 모드</th><th>팔 — 팔로워 / 리더 포트</th><th>카메라</th><th>수정</th><th></th></tr>';
+  d.envs.forEach((e,i)=>{
+    const arms=e.arms.map(a=>'<span class=mono>'+E(a.side)+'</span> '+E(portTail(a.follower_port))+' / '+E(portTail(a.leader_port))).join('<br>');
+    const cams=[].concat.apply([], e.arms.map(a=>a.cameras.map(c=>(e.mode==='bimanual'?a.side+'_':'')+c))).concat(e.cameras);
+    h+='<tr><td class=mono>'+E(e.name)+(e.active?' <span class="badge b-ok">사용 중</span>':'')+'</td>'
+      +'<td style="white-space:nowrap">'+(e.robot==='omx'?'OMX':'SO-ARM101')+' · '+(e.mode==='bimanual'?'양팔':'한팔')+'</td><td style="font-size:12px">'+arms+'</td>'
+      +'<td class=mono style="font-size:12px">'+E(cams.join(', ')||'-')+'</td><td class=tiny>'+E(e.updated)+'</td>'
+      +'<td style="text-align:right;white-space:nowrap" id="envact'+i+'"></td></tr>';
+  });
+  t.innerHTML=h;
+  d.envs.forEach((e,i)=>{
+    const td=$('envact'+i);
+    if(!e.active) td.appendChild(btn('전환',()=>envActivate(e.name),'primary'));
+    td.appendChild(btn('이름 변경',()=>envRename(e.name)));
+    td.appendChild(btn('삭제',()=>envDelete(e.name,e.active),'danger'));
+  });
+}
+const ENV_RE=/^[A-Za-z0-9._-]+$/;
+async function envActivate(name){
+  if(!confirm('전환할 환경: "'+name+'"\n저장하지 않은 셋업 변경은 사라집니다.')) return;
+  const r=await jpost('/api/envs/activate',{name:name});
+  if(r.error){ alert(r.error); return; }
+  location.reload();
+}
+async function envSaveAs(){
+  const name=(prompt('새 환경 이름 (영문/숫자/._-)\n저장된 지금 구성이 복사되고, 새 환경이 사용 중이 됩니다.')||'').trim();
+  if(!name) return;
+  if(!ENV_RE.test(name)){ alert('영문/숫자/._- 만 쓸 수 있습니다'); return; }
+  const r=await jpost('/api/envs/save_as',{name:name});
+  if(r.error){ alert(r.error); return; }
+  location.reload();
+}
+async function envRename(name){
+  const nw=(prompt('"'+name+'" 의 새 이름',name)||'').trim();
+  if(!nw||nw===name) return;
+  if(!ENV_RE.test(nw)){ alert('영문/숫자/._- 만 쓸 수 있습니다'); return; }
+  const r=await jpost('/api/envs/rename',{name:name,new:nw});
+  if(r.error){ alert(r.error); return; }
+  location.reload();
+}
+async function envDelete(name,active){
+  if(!confirm('환경 "'+name+'" 를 지웁니다. 데이터셋과 캘리브레이션 파일은 그대로입니다.'
+    +(active?'\n\n사용 중인 환경이라 default(없으면 다른 환경)로 먼저 전환합니다.':''))) return;
+  const r=await jpost('/api/envs/delete',{name:name});
+  if(r.error){ alert(r.error); return; }
+  if(active){ location.reload(); return; }
+  envPaint(r);
+}
+
+/* ---------- 팔 불량 점검 ---------- */
+let AC=null, acTimer=null;
+const AC_LV={OK:'',INFO:'',WARN:'b-warn',FAIL:'b-bad'};
+const AC_MARK={OK:'정상',INFO:'정상',WARN:'주의',FAIL:'불량'};
+function fillAcPorts(){
+  const sel=$('acport'); if(!sel) return;
+  const cur=sel.value; sel.innerHTML='';
+  PORTS.forEach(p=>{
+    const o=document.createElement('option'); o.value=p.dev;
+    const slot=slotOf(p.dev);
+    o.textContent=(slot?slot.replace('|',' / ')+' — ':'')+p.dev+(p.usb&&p.usb.product?'  ('+p.usb.product+')':'');
+    sel.appendChild(o);
+  });
+  if(cur) sel.value=cur;
+  acRoleFromPort();
+}
+function acRoleFromPort(){
+  const slot=slotOf($('acport').value||'');
+  if(slot) $('acrole').value=slot.split('|')[1];
+}
+async function acStart(){
+  const port=$('acport').value;
+  if(!port){ alert('포트가 없습니다 — 위 2번에서 다시 스캔하세요'); return; }
+  const sweep=$('acsweep').checked;
+  if(sweep && !confirm('쓸기를 하면 토크가 꺼져 팔이 처집니다. 팔을 받치거나 내려놓았나요?')) return;
+  $('acbox').innerHTML='<p class=muted>점검 중… 몇 초 걸립니다</p>';
+  const r=await jpost('/api/setup/armcheck/start',{port:port, role:$('acrole').value, sweep:sweep});
+  acPaint(r.state||{stage:'error', err:r.error});
+}
+async function acFinish(el){
+  await withBusy(el, async()=>{ const r=await jpost('/api/setup/armcheck/finish'); acPaint(r.state||{stage:'error',err:r.error}); });
+}
+async function acCancel(){
+  const r=await jpost('/api/setup/armcheck/cancel'); acPaint(r.state);
+}
+async function acLoad(){ acPaint(await jget('/api/setup/armcheck')); }
+function acTable(rep, sweeping){
+  const J=Object.keys(rep.motors);
+  let h='<table><tr><th>ID</th><th>관절</th><th>모델</th><th>FW</th><th class=num>전압</th><th class=num>온도</th>'
+       +'<th class=num>흔들림</th><th class=num>통신</th>'+(sweeping?'':'<th class=num>쓸기</th><th>보호</th>')
+       +'<th>결과</th></tr>';
+  J.forEach(j=>{
+    const m=rep.motors[j];
+    const f=v=>v==null?'-':E(v);
+    h+='<tr><td class=mono>'+m.id+'</td><td class=mono>'+E(j)+'</td><td class=mono>'+f(m.model)+'</td><td class=mono>'+f(m.fw)+'</td>'
+      +'<td class=num>'+(m.voltage_v==null?'-':m.voltage_v.toFixed(1)+' V')+'</td>'
+      +'<td class=num>'+(m.temp_c==null?'-':m.temp_c+'°')+'</td>'
+      +'<td class=num>'+f(m.noise_ticks)+'</td><td class=num>'+f(m.comm)+'</td>'
+      +(sweeping?'':'<td class=num>'+(m.sweep_deg==null?'-':m.sweep_deg+'°')+'</td><td>'+E((m.protect||[]).join(', ')||'-')+'</td>')
+      +'<td><span class="badge '+(AC_LV[m.level]||'')+'">'+(sweeping&&m.level!=='FAIL'&&m.level!=='WARN'?'…':AC_MARK[m.level])+'</span></td></tr>';
+  });
+  return h+'</table>';
+}
+function acFindings(rep){
+  if(!rep.findings.length) return '';
+  return '<div style="margin-top:10px">'+rep.findings.filter(x=>x.level!=='OK').map(x=>
+    '<p style="margin:4px 0"><span class="badge '+(AC_LV[x.level]||'')+'">'+E(x.level)+'</span> '
+    +'<span class=mono>'+E(x.joint||'팔 전체')+'</span> · '+E(x.check)+' — '+E(x.message)+'</p>').join('')+'</div>';
+}
+function acPaint(st){
+  AC=st; const box=$('acbox'); if(!box) return;
+  clearTimeout(acTimer); acTimer=null;
+  if(!st || st.stage==='idle'){ box.innerHTML=''; return; }
+  if(st.stage==='error'){
+    box.innerHTML='<p class="badge b-bad" style="margin-top:10px"></p>';
+    box.firstChild.textContent='점검 실패 — '+(st.err||'알 수 없는 오류'); return;
+  }
+  if(st.stage==='checking'){
+    box.innerHTML='<p class=muted>점검 중… ('+E(st.port)+')</p>';
+    acTimer=setTimeout(acLoad,500); return;
+  }
+  const rep=st.report;
+  const pw=rep&&rep.power&&rep.power.system
+    ? '<p class=mono style="margin:10px 0 6px">전원: '+E(rep.power.system)+' 계통 · 중앙값 '+rep.power.median_v+' V (정상 '
+      +rep.power.range_v[0]+'~'+rep.power.range_v[1]+' V)</p>' : '';
+  if(st.stage==='sweeping'){
+    if(!document.getElementById('acsw')){
+      const J=Object.keys(st.live);
+      box.innerHTML='<div class=stagebox style="margin-top:12px" id=acsw>'
+        +'<h3>손으로 쓸기 — '+E(st.port)+'</h3>'
+        +'<p class=inst>토크가 꺼졌습니다. 관절을 하나씩 <b>천천히</b> 양 끝까지 움직이세요 (순서 무관). '
+        +'막대가 초록이 되면 충분합니다. 끝나면 <b>완료</b>.</p>'
+        +'<table><tr><th>관절</th><th>움직인 범위</th><th class=num>°</th><th class=num>튐</th><th class=num>읽기 실패</th></tr>'
+        +J.map(j=>'<tr><td class=mono>'+E(j)+'</td><td style="min-width:180px"><div class=pbar style="height:8px;background:var(--surface2);border-radius:4px;overflow:hidden">'
+          +'<i id="acb_'+j+'" style="display:block;height:100%;width:0;background:var(--warn)"></i></div></td>'
+          +'<td class=num id="acd_'+j+'">0</td><td class=num id="acj_'+j+'">0</td><td class=num id="acf_'+j+'">0</td></tr>').join('')
+        +'</table><div class=toolbar style="margin-top:12px">'
+        +'<button class=primary onclick="acFinish(this)">완료 — 판정 보기</button>'
+        +'<button onclick="acCancel()">취소</button></div>'
+        +'<div id=acpart></div></div>';
+    }
+    Object.keys(st.live).forEach(j=>{
+      const l=st.live[j], pct=Math.min(100, l.deg/l.need*100);
+      const b=document.getElementById('acb_'+j);
+      if(b){ b.style.width=pct+'%'; b.style.background=l.jumps?'var(--bad)':(pct>=100?'var(--ok)':'var(--warn)'); }
+      const set=(id,v)=>{ const e=document.getElementById(id); if(e) e.textContent=v; };
+      set('acd_'+j, l.deg.toFixed(1)); set('acj_'+j, l.jumps); set('acf_'+j, l.fails);
+    });
+    const part=document.getElementById('acpart');
+    if(part && rep) part.innerHTML='<p class=eyebrow style="margin-top:14px">기본 점검 결과 (쓸기 전)</p>'+pw+acTable(rep,true)+acFindings(rep);
+    acTimer=setTimeout(acLoad,300);
+    return;
+  }
+  // done
+  const cls={'정상':'b-ok','주의':'b-warn','불량 의심':'b-bad'}[rep.verdict]||'';
+  box.innerHTML='<div style="margin-top:12px"><span class="badge '+cls+'" style="font-size:15px;padding:6px 14px">판정: '
+    +E(rep.verdict)+'</span> <span class="mono muted">'+E(st.port)+(st.role?' · '+E(st.role):'')+'</span></div>'
+    +pw+acTable(rep,false)+acFindings(rep);
+}
+addEventListener('pagehide',()=>{ if(AC&&AC.stage==='sweeping') navigator.sendBeacon('/api/setup/armcheck/cancel'); });
+
+/* ---------- 카메라 ---------- */
+async function loadCams(){
+  const d=await jget('/api/setup/cameras');
+  if(d.error){ alert(d.error); return; }
+  VCAMS=d.cameras; renderVCams();
+}
+function renderVCams(){
+  const t=$('camtbl');
+  t.innerHTML='<tr><th>화면</th><th>장치</th><th>기본 해상도</th><th>대상</th><th>이름</th><th></th></tr>';
+  if(!VCAMS.length){
+    t.innerHTML+='<tr><td colspan=6 class=muted>스캔된 카메라 없음</td></tr>'; return;
+  }
+  const ts=Date.now();
+  VCAMS.forEach(c=>{
+    const stable=stableOf(c);      /* 시리얼 번호 있으면 by-id, 없으면 by-path (포트와 같은 규칙) */
+    const sn=c.usb&&c.usb.serial;
+    const tr=document.createElement('tr');
+    const c0=document.createElement('td');
+    c0.appendChild(c.snap ? thumb(c.dev, ts, '영상 없음') : noimg('영상 없음'));
+    const c1=document.createElement('td'); c1.className='mono';
+    c1.innerHTML=E(c.dev)+(stable!==c.dev?'<br><span class=tiny>'+E(stable)+'</span>':'')
+      +(c.usb&&c.usb.vid?'<br><span class=tiny>'+E(c.usb.vid)+':'+E(c.usb.pid)+(sn?' sn='+E(sn):' <b class=b-warn>sn 없음 → by-path</b>')+'</span>':'');
+    const c2=document.createElement('td'); c2.className='mono';
+    c2.textContent=(c.width||'?')+'x'+(c.height||'?')+' @'+Math.round(c.fps||0);
+    const c3=document.createElement('td');
+    const sel=document.createElement('select');
+    CFG.arms.forEach(a=>{
+      const o=document.createElement('option');
+      o.value='arm:'+a.side; o.textContent=CFG.arms.length>1?(a.side+' 팔'):'팔';
+      sel.appendChild(o);
+    });
+    const o=document.createElement('option'); o.value='shared'; o.textContent='공용 (top 등)';
+    sel.appendChild(o);
+    c3.appendChild(sel);
+    const c4=document.createElement('td');
+    const nm=document.createElement('input'); nm.size=8; nm.value='wrist';
+    sel.onchange=()=>{ nm.value = sel.value==='shared' ? 'top' : 'wrist'; };
+    c4.appendChild(nm);
+    const c5=document.createElement('td'); c5.style.textAlign='right';
+    c5.appendChild(btn('추가',()=>addCam(stable,sel.value,nm.value.trim()),'primary'));
+    [c0,c1,c2,c3,c4,c5].forEach(x=>tr.appendChild(x));
+    t.appendChild(tr);
+  });
+}
+function addCam(dev,target,name){
+  if(!/^[A-Za-z0-9._-]+$/.test(name)){ alert('이름은 영문/숫자/._- 만'); return; }
+  const fps=parseInt($('fps').value)||30;
+  // 기본 형식 MJPG — 무압축(YUYV)은 여러 대면 USB 대역폭이 모자랍니다. 지원 안 하는 카메라는 형식을 '자동' 으로
+  const spec={index_or_path:dev,width:640,height:480,fps:fps,fourcc:'MJPG'};
+  if(target==='shared'){ CFG.cameras=CFG.cameras||{}; CFG.cameras[name]=spec; }
+  else{
+    const a=CFG.arms.find(x=>x.side===target.slice(4));
+    a.cameras=a.cameras||{}; a.cameras[name]=spec;
+  }
+  renderCurCams(); dump(); dirty('카메라 추가');
+}
+function renderCurCams(){
+  const t=$('curcamtbl');
+  t.innerHTML='<tr><th>화면</th><th>키</th><th>장치</th><th class=num>해상도</th><th class=num>fps</th>'
+    +'<th title="USB 카메라 여러 대가 한 허브에서 끊기면 MJPG">형식</th>'
+    +'<th title="카메라를 돌려 달았을 때 — 수집·학습·실행 영상이 이 방향으로 저장됩니다. 바꾸면 기존 데이터셋·모델과 해상도가 달라질 수 있습니다">회전</th><th></th></tr>';
+  const ts=Date.now();
+  let n=0;
+  const groups=[];
+  CFG.arms.forEach(a=>groups.push([a.cameras||{}, CFG.arms.length>1?a.side+'_':'']));
+  groups.push([CFG.cameras||{}, '']);
+  groups.forEach(g=>{
+    const obj=g[0], prefix=g[1];
+    Object.keys(obj).forEach(name=>{
+      n++;
+      const s=obj[name];
+      const tr=document.createElement('tr');
+      const c0=document.createElement('td');
+      const th=thumb(s.index_or_path, ts, '스캔 필요');
+      const rotCss=()=>{ th.style.transform=s.rotation?'rotate('+s.rotation+'deg)':''; };
+      rotCss();
+      c0.appendChild(th);
+      const c1=document.createElement('td'); c1.className='mono'; c1.textContent=prefix+name;
+      const c2=document.createElement('td'); c2.className='mono';
+      c2.style.fontSize='11px'; c2.textContent=s.index_or_path;
+      const c3=document.createElement('td'); c3.className='num';
+      c3.innerHTML='<input size=4> x <input size=4>';
+      const c4=document.createElement('td'); c4.className='num'; c4.innerHTML='<input size=3>';
+      const ins=[].concat([].slice.call(c3.querySelectorAll('input')),
+                          [].slice.call(c4.querySelectorAll('input')));
+      ins[0].value=s.width; ins[1].value=s.height; ins[2].value=s.fps;
+      ins.forEach(i=>i.onchange=()=>{
+        s.width=parseInt(ins[0].value)||640; s.height=parseInt(ins[1].value)||480;
+        s.fps=parseInt(ins[2].value)||30; dump(); dirty('카메라 변경');
+      });
+      const cf=document.createElement('td');
+      const fs=document.createElement('select');
+      [['','자동'],['MJPG','MJPG'],['YUYV','YUYV']].forEach(o=>{ const op=document.createElement('option'); op.value=o[0]; op.textContent=o[1]; fs.appendChild(op); });
+      fs.value=s.fourcc||'';
+      fs.onchange=()=>{ if(fs.value) s.fourcc=fs.value; else delete s.fourcc; dump(); dirty('카메라 형식 변경'); };
+      cf.appendChild(fs);
+      const cr=document.createElement('td');
+      const rs=document.createElement('select');
+      [['0','0°'],['90','90° ↻'],['180','180°'],['-90','270° ↻']].forEach(o=>{ const op=document.createElement('option'); op.value=o[0]; op.textContent=o[1]; rs.appendChild(op); });
+      rs.value=String(s.rotation||0);
+      rs.onchange=()=>{ const v=parseInt(rs.value)||0; if(v) s.rotation=v; else delete s.rotation; rotCss(); dump(); dirty('카메라 회전 변경'); };
+      cr.appendChild(rs);
+      const c5=document.createElement('td'); c5.style.textAlign='right';
+      c5.appendChild(btn('삭제',()=>{ delete obj[name]; renderCurCams(); dump(); dirty('카메라 삭제'); },'danger'));
+      [c0,c1,c2,c3,c4,cf,cr,c5].forEach(x=>tr.appendChild(x));
+      t.appendChild(tr);
+    });
+  });
+  if(!n) t.innerHTML+='<tr><td colspan=8 class=muted>등록된 카메라 없음 — 위에서 스캔 후 추가하세요</td></tr>';
+  // 무압축(YUYV·자동)은 640x480 30fps 한 대가 약 18 MB/s — USB 2.0 하나에 두세 대면 대역폭이 모자라 프레임이 끊깁니다
+  let raw=0;
+  groups.forEach(g=>Object.values(g[0]).forEach(s=>{ if(s.fourcc!=='MJPG') raw++; }));
+  if(n>=2 && raw){
+    const tr=document.createElement('tr'); const td=document.createElement('td'); td.colSpan=8;
+    td.innerHTML='<span class="badge b-warn" style="white-space:normal">형식이 MJPG 가 아닌 카메라 '+raw+' / '+n+'대 — '
+      +'무압축이라 여러 대면 USB 대역폭이 모자라 프레임이 끊기거나 열리지 않을 수 있습니다. 형식을 MJPG 로 바꾸고 저장하세요 (카메라가 MJPG 를 지원해야 함).</span> ';
+    td.appendChild(btn('모두 MJPG 로',()=>{
+      groups.forEach(g=>Object.values(g[0]).forEach(s=>{ s.fourcc='MJPG'; }));
+      renderCurCams(); dump(); dirty('카메라 형식 변경');
+    },'primary'));
+    tr.appendChild(td); t.appendChild(tr);
+  }
+}
+
+/* ---------- 캘리브레이션 상태 ---------- */
+function renderCalib(cal){
+  let h='<p class=eyebrow>캘리브레이션 파일</p>';
+  Object.keys(cal).forEach(side=>{
+    Object.keys(cal[side]).forEach(role=>{
+      const c=cal[side][role];
+      h+='<div class=mono style="font-size:12px;margin-bottom:5px">'
+        +'<span class="badge '+(c.ok?'b-ok':'b-bad')+'">'+(c.ok?'있음':'없음')+'</span> '
+        +E(side)+' / '+E(role)+' · '+E(c.id)+'.json'
+        +'<br><span class=tiny>'+E(c.path)+'</span></div>';
+    });
+  });
+  h+='<p class=muted>없으면 제어 탭이 연결되지 않습니다 — <a href="/calib">캘리브레이션 탭</a>에서 만드세요.</p>';
+  $('calib').innerHTML=h;
+}
+
+/* ---------- 저장 ---------- */
+async function save(){
+  CFG.robot_id=$('robot_id').value.trim();
+  CFG.fps=parseInt($('fps').value)||30;
+  const m=$('mrt').value.trim();
+  CFG.max_relative_target = m===''? null : parseFloat(m);
+  CFG.default_task=$('task').value;
+  if(WATCHING) await stopWatch();
+  const d=await jpost('/api/setup/config',{config:CFG});
+  if(d.error){ $('savemsg').innerHTML='<span class=b-bad>'+E(d.error)+'</span>'; return; }
+  $('savemsg').innerHTML='<span class=b-ok>저장·적용됨</span>';
+  let note='';
+  if(d.copied&&d.copied.length) note+='캘리브 id 를 바꾼 팔의 캘리브레이션 파일을 새 이름으로 복사했습니다: '+d.copied.join(', ')+'\n';
+  if(d.kept&&d.kept.length) note+='새 이름의 캘리브레이션 파일이 이미 있어 그대로 씁니다 (덮어쓰지 않음): '+d.kept.join(', ')
+    +'\n다른 팔의 파일이면 캘리브레이션 탭에서 다시 캘리브레이션하세요.';
+  if(note) alert(note);
+  setTimeout(function(){ location.reload(); },700);
+}
+boot();
+</script>

@@ -30,7 +30,8 @@
 
 | 파일 | 설명 |
 |---|---|
-| `main.py` | 웹 툴 전체 (FastAPI 한 파일, port 8080). `python main.py --worker record <jid>` 로 수집 worker 도 겸함 |
+| `main.py` | 웹 툴 전체 (FastAPI, port 8080 — 경로·상태·화면 함수). `python main.py --worker record <jid>` 로 수집 worker 도 겸함 |
+| `web/` · `openmimic_web.py` | 화면 HTML·CSS·JS 조각 — 아래 [화면 파일](#화면-파일-web) |
 | `openmimic.sh` | 켜기·끄기·상태·업데이트·자동 시작(systemd --user). 항상 `activate.sh` 로 환경을 켜고 실행 |
 | `tools_armcheck.py` | SO-ARM101(STS3215) 팔 점검 — 포트·카메라 탭·마법사 진단과 CLI 공용 |
 | `tools_dxlcheck.py` | OMX(Dynamixel X) 팔 점검 — 같은 함수 이름·결과 형식 |
@@ -663,6 +664,20 @@ X-VLA·MolmoAct2·pi0 계열·GR00T 등 CUDA 전용 대형 모델은 Intel PC �
 - **모바일**(820px 이하): 넓은 표는 카드 안에서만 가로로 밀리고(`.card{overflow-x:auto}`), 긴 경고 배지(`p.badge`)는 줄바꿈합니다.
   상단바 오른쪽은 프로젝트 칩 · ☰ 메뉴(와 뜰 때만 포트 미설정 · ● 작업)뿐입니다. 390px 폭에서 전 화면 가로 넘침 0 을 확인했습니다.
 
+## 화면 파일 (`web/`)
+
+화면의 큰 HTML·CSS·JS 는 `web/` 아래 파일이고, 파이썬은 값만 넣습니다 — `WEB.render("train.html", ds_opts=..., pol=...)`.
+
+- 파일 안의 `@@이름@@` 자리에 같은 이름의 키워드 인자가 `format(값, "")` 으로 들어갑니다. 나머지 글자는 그대로 나갑니다.
+  f-string 이 아니라서 JS 의 `{ }` 를 `{{ }}` 로, `\n` 을 `\\n` 으로 두 번 쓰지 않습니다 (예전 판에서 JS 문법 오류가 나던 원인).
+- 파일의 자리와 넘긴 인자가 다르면 `TypeError` 로 바로 멈춥니다. `tests/test_web_templates.py` 가 `main.py` 의 모든 `WEB.render` 호출을
+  그려 보지 않고 정적으로 대조합니다 (잘 안 그려지는 분기의 오타까지).
+- 인자는 그 자리에서 계산해 넘기므로, 예전 f-string 과 평가 순서·횟수가 같습니다. 모듈 수준 조각(`CSS`, `ARM3D_JS`, `SETUP_HTML` …)은
+  import 때 한 번 그려 두고 다른 조각에 자리 값으로 넘깁니다.
+- 파일을 고치면 재시작 없이 다음 요청부터 반영됩니다 (수정 시각 확인). 줄바꿈은 `.gitattributes` 로 어느 OS 에서나 LF 입니다.
+- 한/영 전환은 응답 위에서 하므로 그대로입니다. `web/` 파일의 한국어도 사전 키 조각이 됩니다.
+- 옮길 때 모든 GET 화면(한·영, 대기·작업 중 상태)의 응답을 옮기기 전과 바이트 단위로 대조했습니다.
+
 ## 한/영 전환 (i18n)
 
 화면 문자열은 소스에 한국어로 그대로 둡니다. 영어 모드(쿠키 `openmimic_lang=en`, 기본값은 `OPENMIMIC_LANG`)면 서버가 응답을 내보내기
@@ -753,6 +768,7 @@ ruff check --select F,E9 --exclude vendor .      # 이름 오류·문법 오류
 | `test_dataset_edit.py` | 태스크 설명 바꾸기(한 에피소드·백업·하드링크), 합치기(구성 다른 데이터셋 거부·결과 에피소드 수) — 실제 `lerobot-edit-dataset` |
 | `test_bench.py` | 메모리·시간 예상 — 참고값, 카메라 수·배치 어림, VRAM·RAM 경고, 이 기기 `.md`(예전 판)·`.json` 우선, `tools_policybench` 저장 형식, `/api/train/check` |
 | `test_update_check.py` | 업데이트 알림 — 원격에 새 커밋 2개면 2, 작업 폴더는 그대로, git 저장소가 아니면 조용히, `OPENMIMIC_UPDATE_CHECK=0` |
+| `test_web_templates.py` | `web/` 조각 — 모든 `WEB.render` 호출의 인자 이름 = 파일의 자리, 안 쓰는 파일 없음, 자리 채우기 규칙 |
 | `test_get_scripts.py` | 한 줄 설치 — `get.sh`(Linux, root 아닐 때) · `get.ps1`(Windows, `iex`) 를 이 레포를 원격 삼아 설치 단계 없이: 받기·명령·바로 가기·다시 실행·고친 파일이 있으면 멈춤 |
 
 CI(`.github/workflows/tests.yml`)는 push·PR 마다 Ubuntu 24.04 와 Windows 에서 같은 일을 합니다 — `lerobot_conda.sh` 의 `LEROBOT_COMMIT` 을

@@ -2,3 +2,5 @@
 *.ps1 text eol=crlf
 *.sh text eol=lf
 *.bat text eol=crlf
+# 화면 조각은 어느 OS 에서 받아도 LF — 응답 글자가 OS 마다 달라지지 않게
+web/** text eol=lf

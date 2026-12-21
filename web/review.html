@@ -1,0 +1,429 @@
+
+<style>
+.rvwrap{padding:14px 18px 30px}
+.rvhead{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.rvhead h2{margin:0;font-family:var(--mono);font-size:18px}
+.rv{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:14px;align-items:start}
+.player{background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.pline{display:flex;gap:10px;align-items:center;padding:9px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.eb{font-family:var(--mono);font-size:11px;background:#e5c07b;color:#111;border-radius:4px;padding:1px 6px;font-weight:600}
+.vgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:1px;background:var(--line)}
+.vcell{position:relative;background:#000}
+.vcell video{width:100%;display:block;aspect-ratio:4/3;object-fit:contain;background:#000}
+.vcell .cl{position:absolute;top:6px;left:10px;font-family:var(--mono);font-size:11px;letter-spacing:.1em;
+  text-transform:uppercase;color:#cfd8e3;text-shadow:0 0 4px #000}
+#v3d{height:270px;position:relative;background:#0a0d10;border-top:1px solid var(--line)}
+#v3d canvas{display:block}
+.tl{padding:10px 12px 12px;border-top:1px solid var(--line)}
+.tl .ctr{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.tl input[type=range]{flex:1;min-width:160px;accent-color:var(--accent)}
+.chart{margin-top:10px}
+.chart canvas{width:100%;height:140px;display:block;cursor:crosshair;background:#0d1116;border-radius:6px}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-family:var(--mono);font-size:11px;color:var(--muted);margin:0 0 4px}
+.legend i{display:inline-block;width:10px;height:3px;margin-right:4px;vertical-align:middle}
+.eplist{display:flex;flex-direction:column;gap:10px;max-height:calc(100vh - 130px);overflow-y:auto;padding-right:4px}
+.epc{background:var(--surface);border:1px solid var(--line);border-radius:8px;overflow:hidden;cursor:pointer;flex:none}
+.epc.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.epc.bad canvas{opacity:.4}
+.epc canvas{width:100%;aspect-ratio:4/3;display:block;background:#0b0e12}
+.epc .row{display:flex;gap:8px;align-items:center;padding:6px 8px;font-size:12px}
+@media(max-width:900px){ .rv{grid-template-columns:1fr} .eplist{max-height:none;flex-direction:row;overflow-x:auto} .epc{width:190px} }
+#rpbar{display:none;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--line);background:rgba(217,161,59,.08)}
+#rpbar .bar{flex:1;min-width:120px;height:6px;background:var(--surface2);border-radius:3px;overflow:hidden}
+#rpbar .bar i{display:block;height:100%;width:0;background:var(--warn)}
+button.estop{background:#4a2020;border-color:var(--bad);color:#ffc9c9;font-family:var(--mono);font-weight:600}
+</style>
+<div class=rvwrap>
+<div class=rvhead>
+  <a href="/" class=tiny>&larr; 데이터셋</a>
+  <h2 id=dsname></h2>
+  <span id=chips></span>
+  <span style="flex:1"></span>
+  <button id=b_add title="이 데이터셋에 이어서 수집">에피소드 추가</button>
+  <button id=b_task title="태스크 설명(언어 지시)을 바꿉니다 — SmolVLA 처럼 태스크 설명을 쓰는 정책에 영향">태스크 수정</button>
+  <button id=b_merge title="fps·기종·카메라·관절 구성이 같은 다른 데이터셋과 합쳐 새 데이터셋을 만듭니다 (원본은 그대로)">데이터셋 합치기</button>
+  <button id=b_ren>이름 변경</button>
+  <a class=btnlink id=b_dl title="LeRobotDataset v3.0 폴더를 그대로 tar 로">다운로드</a>
+  <button class=danger id=b_delm style="display:none"></button>
+</div>
+<div class=card id=edpanel style="display:none;margin-bottom:12px"></div>
+<div class=rv>
+  <div class=player>
+    <div class=pline>
+      <span class=eb id=epb>E-</span><span class=mono id=epdur></span>
+      <span id=eptask class=muted></span><span id=epflags></span>
+      <label class=tiny style="margin-left:auto;display:flex;gap:6px;align-items:center;cursor:pointer">
+        <input type=checkbox id=epbad> 불량 (X)</label>
+      <select id=rpspeed title="팔로 재생 속도 — 수집 때보다 느리게 돌려 확인할 수 있습니다">
+        <option value=0.25>0.25×</option><option value=0.5 selected>0.5×</option><option value=1>1×</option></select>
+      <button id=b_replay title="이 에피소드의 명령(action)을 팔로워로 다시 보냅니다 — 수집이 제대로 됐는지 실제 팔로 확인">팔로 재생</button>
+    </div>
+    <div id=rpbar>
+      <b class=mono id=rpep></b><span id=rpph></span><span class=bar><i id=rpfill></i></span><span class=mono id=rpn></span>
+      <span id=rphl class=tiny></span>
+      <button id=b_rpstop title="시작 자세로 천천히 돌아간 뒤 토크를 풉니다">중지</button>
+      <button class=estop id=b_rpestop title="그 자리에서 곧바로 토크를 풉니다 — 팔이 떨어질 수 있으니 받치세요">E-STOP</button>
+      <a class=tiny id=rplog href="#">로그</a>
+    </div>
+    <div class=vgrid id=vgrid></div>
+    <div id=v3d style="display:none"></div>
+    <div class=tl>
+      <div class=ctr>
+        <button id=b_play style="min-width:46px">&#9654;</button>
+        <span class=mono id=tnow>0.0 / 0.0 s</span>
+        <input type=range id=scrub min=0 max=1000 value=0>
+        <select id=rate title="재생 속도">
+          <option value=0.25>0.25×</option><option value=0.5>0.5×</option><option value=1 selected>1×</option><option value=2>2×</option></select>
+        <label class=tiny style="display:flex;gap:5px;align-items:center"><input type=checkbox id=showact> 명령(action) 겹쳐 보기</label>
+      </div>
+      <div id=charts></div>
+    </div>
+  </div>
+  <div class=eplist id=eplist></div>
+</div>
+<p class=muted style="margin-top:12px">&larr; / &rarr; 이전·다음 에피소드 · Space 재생/정지 · <b>,</b> / <b>.</b> 한 프레임 앞뒤 · X 불량 표시.
+불량으로 표시한 에피소드는 위의 <b>삭제 실행</b>으로 한 번에 지웁니다 (제자리에서 고치고, 원본은 이름 뒤에 _old 를 붙인 폴더로 백업).
+그래프는 observation.state(실측)입니다 — 한 관절이 평평하게 멈춰 있거나 갑자기 튀면 그 에피소드를 의심하세요.
+<b>짧음</b>은 길이가 중앙값의 절반도 안 되는 에피소드입니다.</p>
+</div>
+@@IMPORTMAP_HTML@@
+<script type="module">
+@@ARM3D_JS@@@@VTHUMB_JS@@
+const $=id=>document.getElementById(id);
+const E=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const COLORS=['#5d9dd6','#e07a3f','#6cc070','#c792ea','#e5c07b','#56b6c2'];
+async function jget(u){ const r=await fetch(u); return r.json(); }
+async function jpost(u,b){ const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})}); return r.json(); }
+const fmt=t=>{ t=Math.max(0,t||0); const m=Math.floor(t/60), s=Math.floor(t%60); return String(m).padStart(2,'0')+':'+String(s).padStart(2,'0'); };
+let INFO=null, IDX=-1, DATA=null, VIDS=[], T=0, DUR=0, PLAYING=false, ARM=null, raf=0, clock0=0, scrubbing=false, CH=[];
+
+function isBad(ep){ return INFO.marks.indexOf(ep)>=0; }
+function paintDel(){
+  const b=$('b_delm'), n=INFO.marks.length;
+  b.style.display=n?'':'none'; b.textContent='불량 '+n+'개 삭제 실행';
+}
+const io=new IntersectionObserver(ents=>ents.forEach(en=>{
+  if(!en.isIntersecting) return;
+  const i=+en.target.dataset.i, e=INFO.episodes[i];
+  vthumb(en.target.querySelector('canvas'), e.segs[0].url, e.segs[0].from);
+  io.unobserve(en.target);
+}),{rootMargin:'300px'});
+function buildList(){
+  const L=$('eplist'); L.innerHTML='';
+  INFO.episodes.forEach((e,i)=>{
+    const c=document.createElement('div'); c.className='epc'+(isBad(e.ep)?' bad':''); c.dataset.i=i;
+    c.innerHTML='<canvas width=240 height=180></canvas><div class=row><span class=eb>E'+e.ep+'</span>'
+      +'<span class=mono>'+fmt(e.dur)+'</span>'+(e.short?'<span class="badge b-warn">짧음</span>':'')
+      +'<span class="tiny badtag" style="margin-left:auto;color:var(--bad)">'+(isBad(e.ep)?'불량':'')+'</span></div>';
+    c.onclick=()=>select(i);
+    L.appendChild(c);
+    if(e.segs.length) io.observe(c);
+  });
+}
+function paintCard(i){
+  const c=document.querySelector('.epc[data-i="'+i+'"]'); if(!c) return;
+  const e=INFO.episodes[i];
+  c.classList.toggle('bad', isBad(e.ep));
+  c.querySelector('.badtag').textContent=isBad(e.ep)?'불량':'';
+}
+
+async function select(i){
+  if(i<0 || i>=INFO.episodes.length) return;
+  pause(); IDX=i; const e=INFO.episodes[i];
+  history.replaceState(null,'','?ep='+e.ep);
+  document.querySelectorAll('.epc.on').forEach(x=>x.classList.remove('on'));
+  const card=document.querySelector('.epc[data-i="'+i+'"]');
+  if(card){ card.classList.add('on'); card.scrollIntoView({block:'nearest',inline:'nearest'}); }
+  $('epb').textContent='E'+e.ep; $('epdur').textContent=fmt(e.dur)+' · '+e.length+' frames';
+  $('eptask').textContent=e.task||''; $('epflags').innerHTML=e.short?'<span class="badge b-warn">짧음</span>':'';
+  $('epbad').checked=isBad(e.ep);
+  const g=$('vgrid'); g.innerHTML=''; VIDS=[];
+  e.segs.forEach(sg=>{
+    const cell=document.createElement('div'); cell.className='vcell';
+    cell.innerHTML='<span class=cl></span><video muted playsinline preload=auto></video>';
+    cell.querySelector('.cl').textContent=sg.cam;
+    const v=cell.querySelector('video'); v.dataset.from=sg.from; v.src=sg.url;
+    v.addEventListener('loadedmetadata',()=>{ v.currentTime=vpos(v,T); });
+    v.addEventListener('error',()=>{ const m=document.createElement('p'); m.className='muted'; m.style.cssText='position:absolute;inset:auto 8px 8px 8px;margin:0;color:#e5c07b;font-size:12px';
+      m.textContent='영상을 재생할 수 없습니다 (파일 없음 또는 브라우저가 이 코덱을 못 읽음)'; cell.appendChild(m); });
+    g.appendChild(cell); VIDS.push(v);
+  });
+  if(!e.segs.length) g.innerHTML='<p class=muted style="padding:14px;margin:0;background:var(--surface)">영상 없음</p>';
+  DUR=e.dur; T=0; DATA=null; $('charts').innerHTML='<p class=muted>관절 데이터 불러오는 중…</p>';
+  render();
+  const d=await jget('/api/ds/'+encodeURIComponent(DS)+'/ep/'+e.ep+'/data');
+  if(IDX!==i) return;
+  if(d.error){ $('charts').innerHTML='<p class="badge b-bad"></p>'; $('charts').firstChild.textContent=d.error; return; }
+  DATA=d; if(!DUR && d.t.length) DUR=d.t[d.t.length-1];
+  buildCharts(); render();
+}
+
+/* ---------- 재생 ---------- */
+function vfrom(v){ return parseFloat(v.dataset.from)||0; }
+/* v3.0 은 에피소드들이 mp4 하나에 이어 붙어 있어서, from+DUR 은 정확히 다음 에피소드의 첫 프레임입니다.
+   영상은 끝에서 반 프레임 앞까지만 보냅니다. */
+function vpos(v,t){ return vfrom(v)+Math.max(0, Math.min(t, DUR-0.5/(INFO.fps||30))); }
+/* 시계: 재생 가능한 첫 영상. 모두 못 읽으면(404·코덱) 벽시계로 — 그래야 그래프·3D 가 멈추지 않습니다 */
+function master(){ return VIDS.find(v=>!v.error && v.readyState>=2); }
+let RATE=1;
+function curT(){ const m=master(); if(m) return m.currentTime-vfrom(m); return PLAYING?(performance.now()-clock0)/1000*RATE:T; }
+function setRate(r){ RATE=r; VIDS.forEach(v=>{ v.playbackRate=RATE; }); clock0=performance.now()-T*1000/RATE; $('rate').value=String(r); }
+function step(n){ pause(); seek(T+n/(INFO.fps||30)); }      // 한 프레임씩 (, .)
+function play(){
+  if(T>=DUR-0.05) seek(0);
+  PLAYING=true; clock0=performance.now()-T*1000/RATE;
+  VIDS.forEach(v=>{ v.playbackRate=RATE; const p=v.play(); if(p&&p.catch) p.catch(()=>{}); });
+  $('b_play').innerHTML='&#10074;&#10074;'; tick();
+}
+function pause(){ PLAYING=false; VIDS.forEach(v=>v.pause()); $('b_play').innerHTML='&#9654;'; cancelAnimationFrame(raf); }
+function seek(t){ T=Math.max(0,Math.min(DUR,t)); VIDS.forEach(v=>{ v.currentTime=vpos(v,T); }); clock0=performance.now()-T*1000/RATE; render(); }
+function tick(){
+  if(!PLAYING) return;
+  T=Math.max(0,curT());
+  if(T>=DUR-0.5/(INFO.fps||30)){ T=DUR; pause(); VIDS.forEach(v=>{ v.currentTime=vpos(v,T); }); render(); return; }
+  const mv=master();
+  VIDS.forEach(v=>{ if(v!==mv && !v.error && Math.abs((v.currentTime-vfrom(v))-T)>0.15) v.currentTime=vpos(v,T); });
+  render(); raf=requestAnimationFrame(tick);
+}
+function frameAt(t){
+  if(!DATA||!DATA.t.length) return -1;
+  let k=Math.min(DATA.t.length-1, Math.max(0, Math.round(t*DATA.fps)));
+  while(k>0 && DATA.t[k]>t) k--;
+  while(k<DATA.t.length-1 && DATA.t[k+1]<=t) k++;
+  return k;
+}
+function render(){
+  $('tnow').textContent=T.toFixed(1)+' / '+(DUR||0).toFixed(1)+' s';
+  if(!scrubbing) $('scrub').value=DUR?Math.round(T/DUR*1000):0;
+  CH.forEach(drawCursor);
+  const k=frameAt(T);
+  if(ARM && k>=0){
+    groups().forEach(gr=>{
+      const j={}; gr.idx.forEach((ix,n)=>{ j[gr.names[n]]=DATA.state[k][ix]; });
+      ARM.update(gr.side||'main', j);
+    });
+  }
+}
+
+/* ---------- 관절 그래프 ---------- */
+function groups(){
+  const names=DATA.state_names.length?DATA.state_names:(DATA.state[0]||[]).map((_,k)=>'j'+k);
+  const sides=INFO.bimanual?['left','right']:[''];
+  return sides.map(sd=>{
+    const idx=[]; names.forEach((n,k)=>{ if(!sd || n.indexOf(sd+'_')===0) idx.push(k); });
+    return {side:sd, idx:idx, names:idx.map(k=>names[k].replace(sd?sd+'_':'','').replace(/[.]pos$/,''))};
+  });
+}
+function buildCharts(){
+  const box=$('charts'); box.innerHTML=''; CH=[];
+  if(!DATA.t.length){ box.innerHTML='<p class=muted>관절 데이터 없음</p>'; return; }
+  groups().forEach(gr=>{
+    const w=document.createElement('div'); w.className='chart';
+    w.innerHTML='<div class=legend>'+(gr.side?'<b style="color:var(--text)">'+E(gr.side)+'</b>':'')
+      +gr.names.map((n,k)=>'<span><i style="background:'+COLORS[k%6]+'"></i>'+E(n)+'</span>').join('')+'</div><canvas></canvas>';
+    box.appendChild(w);
+    const cv=w.querySelector('canvas');
+    const c={gr:gr, cv:cv, base:document.createElement('canvas')};
+    cv.addEventListener('click',ev=>{ const r=cv.getBoundingClientRect(); seek((ev.clientX-r.left-c.padL)/(r.width-c.padL-4)*DUR); });
+    CH.push(c); drawBase(c);
+  });
+}
+function drawBase(c){
+  const dpr=window.devicePixelRatio||1, W=c.cv.clientWidth||600, H=c.cv.clientHeight||140;
+  c.cv.width=W*dpr; c.cv.height=H*dpr; c.base.width=W*dpr; c.base.height=H*dpr;
+  const g=c.base.getContext('2d'); g.scale(dpr,dpr);
+  const act=$('showact').checked && DATA.action.length;
+  let lo=Infinity, hi=-Infinity;
+  const scan=m=>c.gr.idx.forEach(ix=>m.forEach(row=>{ const v=row[ix]; if(v<lo) lo=v; if(v>hi) hi=v; }));
+  scan(DATA.state); if(act) scan(DATA.action);
+  if(!isFinite(lo)){ lo=-1; hi=1; }
+  if(hi-lo<1){ lo-=0.5; hi+=0.5; }
+  const pad=(hi-lo)*0.06; lo-=pad; hi+=pad;
+  c.padL=40; const X=t=>c.padL+t/(DUR||1)*(W-c.padL-4), Y=v=>4+(hi-v)/(hi-lo)*(H-8);
+  c.X=X; c.W=W; c.H=H;
+  g.fillStyle='#0d1116'; g.fillRect(0,0,W,H);
+  g.strokeStyle='#1f2730'; g.lineWidth=1; g.font='10px IBM Plex Mono, monospace'; g.fillStyle='#6b7785';
+  [hi-pad, (hi+lo)/2, lo+pad].forEach(v=>{ const y=Y(v); g.beginPath(); g.moveTo(c.padL,y); g.lineTo(W,y); g.stroke(); g.fillText(v.toFixed(0),2,y+3); });
+  const line=(m,ix,col,dash,alpha)=>{
+    g.beginPath(); g.setLineDash(dash); g.globalAlpha=alpha; g.strokeStyle=col; g.lineWidth=dash.length?1:1.5;
+    DATA.t.forEach((t,k)=>{ const x=X(t), y=Y(m[k][ix]); if(k) g.lineTo(x,y); else g.moveTo(x,y); });
+    g.stroke(); g.setLineDash([]); g.globalAlpha=1;
+  };
+  c.gr.idx.forEach((ix,n)=>{ if(act) line(DATA.action,ix,COLORS[n%6],[4,3],0.55); line(DATA.state,ix,COLORS[n%6],[],1); });
+  drawCursor(c);
+}
+function drawCursor(c){
+  if(!c.base.width) return;
+  const g=c.cv.getContext('2d'), dpr=window.devicePixelRatio||1;
+  g.setTransform(1,0,0,1,0,0); g.drawImage(c.base,0,0);
+  g.scale(dpr,dpr); const x=c.X(T);
+  g.strokeStyle='#ffffff'; g.globalAlpha=0.85; g.lineWidth=1; g.beginPath(); g.moveTo(x,0); g.lineTo(x,c.H); g.stroke(); g.globalAlpha=1;
+  g.setTransform(1,0,0,1,0,0);
+}
+
+/* ---------- 팔로 재생 ---------- */
+const RP={jid:'',t:0};
+const RP_PH={loading:'준비 중',connecting:'팔 연결 중',approach:'첫 자세로 천천히 이동',running:'재생 중',
+  returning:'시작 자세로 천천히 복귀',releasing:'토크 해제 중',done:'재생 끝',error:'오류',ended:'재생 끝남'};
+async function replayStart(){
+  const e=INFO.episodes[IDX]; if(!e) return;
+  if(!confirm('E'+e.ep+' 를 팔로워로 재생합니다 ('+$('rpspeed').value+'×).\n\n'
+    +'팔이 수집 때 움직임을 그대로 따라갑니다 — 팔 주변을 비우세요. 리더 팔은 쓰지 않습니다. '
+    +'시작 전에 첫 자세로, 끝나면 시작 자세로 천천히 이동합니다.\n\n'
+    +'중지 = 시작 자세로 돌아간 뒤 토크 해제 · E-STOP = 그 자리에서 토크 해제 (팔이 떨어질 수 있으니 손으로 받치세요)')) return;
+  $('b_replay').disabled=true;
+  const r=await jpost('/api/replay',{ds:DS,ep:e.ep,speed:parseFloat($('rpspeed').value)});
+  $('b_replay').disabled=false;
+  if(r.error){ alert(r.error); return; }
+  if(r.warn&&r.warn.length) alert(r.warn.join('\n'));
+  RP.jid=r.job; rpPoll();
+}
+async function rpPoll(){
+  clearTimeout(RP.t);
+  let d;
+  try{ d=await jget('/api/replay/status'+(RP.jid?'?jid='+encodeURIComponent(RP.jid):'')); }
+  catch(e){ RP.t=setTimeout(rpPoll,1000); return; }
+  if(d.error||!d.job){ $('rpbar').style.display='none'; return; }
+  RP.jid=d.job;
+  const st=d.status||{}, mine=d.ds===DS;
+  $('rpbar').style.display='flex';
+  $('rpep').textContent=(mine?'':d.ds+' ')+'E'+d.ep;
+  let ph=RP_PH[st.phase]||st.phase||'준비 중';
+  if(!d.alive && st.err) ph+=' — '+st.err;
+  if(!d.alive && d.hint) ph+=' — '+d.hint;
+  $('rpph').textContent=ph;
+  const tot=st.total||0, fr=st.frame||0;
+  $('rpfill').style.width=(tot?Math.round(fr/tot*100):0)+'%';
+  $('rpn').textContent=tot?fr+' / '+tot:'';
+  const h=st.health||{};
+  $('rphl').textContent=st.health_stop?('서보 이상: '+st.health_stop):(h.msgs&&h.msgs.length?h.msgs[0][1]||'':'');
+  $('rphl').style.color=st.health_stop?'var(--bad)':'var(--warn)';
+  $('rplog').href='/jobs/'+encodeURIComponent(d.job);
+  $('b_rpstop').style.display=$('b_rpestop').style.display=d.alive?'':'none';
+  $('b_replay').disabled=!!d.alive;
+  if(d.alive) RP.t=setTimeout(rpPoll,300);
+}
+$('b_replay').onclick=replayStart;
+$('b_rpstop').onclick=async()=>{ if(RP.jid) await jpost('/api/kill/'+encodeURIComponent(RP.jid)); rpPoll(); };
+$('b_rpestop').onclick=async()=>{
+  if(!RP.jid) return;
+  const r=await jpost('/api/replay/estop/'+encodeURIComponent(RP.jid));
+  if(r.error) alert(r.error);
+  rpPoll();
+};
+
+/* ---------- 태스크 수정 · 합치기 ---------- */
+function edClose(){ $('edpanel').style.display='none'; $('edpanel').innerHTML=''; }
+$('b_task').onclick=()=>{
+  const P=$('edpanel'), e=INFO.episodes[IDX];
+  if(P.dataset.kind==='task' && P.style.display!=='none'){ edClose(); P.dataset.kind=''; return; }
+  P.dataset.kind='task'; P.style.display='';
+  P.innerHTML='<div class=formgrid><label class=f style="flex:1;min-width:260px">새 태스크 설명 <input id=ed_task></label>'
+    +'<label class=f>적용 <select id=ed_scope><option value=all>모든 에피소드</option>'
+    +'<option value=one>이 에피소드만 (E'+(e?e.ep:'-')+')</option></select></label>'
+    +'<button class=primary id=ed_go>태스크 바꾸기</button><button id=ed_x>닫기</button></div>'
+    +'<p class=muted style="margin:6px 0 0">원본 백업 위치: <span class=mono>'+E(DS)+'_old</span> '
+    +'(영상은 복사하지 않고 링크 · 이미 이 데이터셋의 백업이 있으면 새 백업으로 바뀜)</p>';
+  $('ed_task').value=(e&&e.task)||'';
+  $('ed_x').onclick=edClose;
+  $('ed_go').onclick=async()=>{
+    const t=$('ed_task').value.trim(); if(!t){ alert('태스크 설명을 넣으세요'); return; }
+    const b={task:t}; if($('ed_scope').value==='one'&&e) b.episodes=[e.ep];
+    $('ed_go').disabled=true;
+    const r=await jpost('/api/dataset/tasks/'+encodeURIComponent(DS),b);
+    $('ed_go').disabled=false;
+    if(r.error){ alert(r.error); return; }
+    location.href='/jobs/'+encodeURIComponent(r.job);
+  };
+};
+$('b_merge').onclick=async()=>{
+  const P=$('edpanel');
+  if(P.dataset.kind==='merge' && P.style.display!=='none'){ edClose(); P.dataset.kind=''; return; }
+  P.dataset.kind='merge'; P.style.display=''; P.innerHTML='<p class=muted>불러오는 중…</p>';
+  const d=await jget('/api/dataset/merge_candidates/'+encodeURIComponent(DS));
+  if(d.error){ P.innerHTML='<p class="badge b-bad"></p>'; P.firstChild.textContent=d.error; return; }
+  const rows=d.candidates.map(c=>'<label style="display:block;margin:3px 0;'+(c.ok?'':'color:var(--dim)')+'">'
+    +'<input type=checkbox value="'+E(c.name)+'"'+(c.ok?'':' disabled')+'> <span class=mono>'+E(c.name)+'</span> · '+E(c.episodes)+' 에피소드'
+    +(c.ok?'':' — '+E(c.why))+'</label>').join('');
+  P.innerHTML='<p style="margin:0 0 6px"><b class=mono>'+E(DS)+'</b> 뒤에 붙일 데이터셋 (고른 순서와 관계없이 목록 순서로 붙습니다)</p>'
+    +(rows||'<p class=muted>다른 데이터셋이 없습니다</p>')
+    +'<div class=formgrid style="margin-top:8px"><label class=f>새 데이터셋 이름 <input id=mg_name size=22 value="'+E(DS)+'_merged"></label>'
+    +'<button class=primary id=mg_go>합치기 실행</button><button id=mg_x>닫기</button></div>'
+    +'<p class=muted style="margin:6px 0 0">원본 데이터셋은 그대로 두고 새 데이터셋을 만듭니다. 불량 표시는 옮겨지지 않습니다.</p>';
+  $('mg_x').onclick=edClose;
+  $('mg_go').onclick=async()=>{
+    const pick=[].slice.call(P.querySelectorAll('input[type=checkbox]:checked')).map(x=>x.value);
+    if(!pick.length){ alert('합칠 데이터셋을 고르세요'); return; }
+    $('mg_go').disabled=true;
+    const r=await jpost('/api/dataset/merge',{sources:[DS].concat(pick),name:$('mg_name').value.trim()});
+    $('mg_go').disabled=false;
+    if(r.error){ alert(r.error); return; }
+    location.href='/jobs/'+encodeURIComponent(r.job);
+  };
+};
+
+/* ---------- 동작 ---------- */
+async function toggleBad(){
+  const e=INFO.episodes[IDX]; if(!e) return;
+  const r=await jpost('/api/mark/'+encodeURIComponent(DS)+'/'+e.ep);
+  if(r.error){ alert(r.error); return; }
+  INFO.marks=r.marks; $('epbad').checked=isBad(e.ep); paintCard(IDX); paintDel();
+}
+$('epbad').addEventListener('change',toggleBad);
+$('b_play').onclick=()=>PLAYING?pause():play();
+$('rate').addEventListener('change',e=>setRate(parseFloat(e.target.value)));   // 모듈 스크립트라 인라인 onchange 로는 못 부릅니다
+$('showact').onchange=()=>{ if(DATA) CH.forEach(drawBase); };
+$('scrub').addEventListener('input',()=>{ scrubbing=true; seek($('scrub').value/1000*DUR); });
+$('scrub').addEventListener('change',()=>{ scrubbing=false; });
+$('b_add').onclick=()=>{ location.href='/collect?resume='+encodeURIComponent(DS); };
+$('b_ren').onclick=async()=>{
+  const nw=(prompt('새 데이터셋 이름 (영문/숫자/._-)', DS)||'').trim();
+  if(!nw || nw===DS) return;
+  if(!/^[A-Za-z0-9._-]+$/.test(nw)){ alert('영문/숫자/._- 만'); return; }
+  const r=await jpost('/api/rename_dataset/'+encodeURIComponent(DS),{new:nw});
+  if(r.error){ alert(r.error); return; }
+  location.href='/ds/'+encodeURIComponent(r.name);
+};
+$('b_delm').onclick=async()=>{
+  const n=INFO.marks.length;
+  if(!confirm('불량으로 표시한 '+n+'개 에피소드를 지웁니다. 이 데이터셋을 제자리에서 고치고, 원본은 '+DS+'_old 폴더에 백업합니다. 진행할까요?')) return;
+  const r=await jpost('/api/delete/'+encodeURIComponent(DS));
+  if(r.error){ alert(r.error); return; }
+  location.href='/jobs';
+};
+window.addEventListener('resize',()=>{ if(DATA) CH.forEach(drawBase); });
+document.addEventListener('keydown',ev=>{
+  if(!INFO || INFO.error || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  if(ev.target.tagName==='INPUT' && ev.target.type!=='checkbox' && ev.target.type!=='range') return;
+  if(ev.key==='ArrowLeft'){ ev.preventDefault(); select(IDX-1); }
+  else if(ev.key==='ArrowRight'){ ev.preventDefault(); select(IDX+1); }
+  else if(ev.key===' '){ ev.preventDefault(); PLAYING?pause():play(); }
+  else if(ev.key==='x'||ev.key==='X'){ toggleBad(); }
+  else if(ev.key===','){ ev.preventDefault(); step(-1); }
+  else if(ev.key==='.'){ ev.preventDefault(); step(1); }
+});
+
+(async()=>{
+  INFO=await jget('/api/ds/'+encodeURIComponent(DS)+'/info');
+  if(INFO.error){ document.querySelector('.rv').innerHTML='<p class="badge b-bad"></p>'; document.querySelector('.rv p').textContent=INFO.error; return; }
+  $('dsname').textContent=DS;
+  $('b_dl').href='/api/download/'+encodeURIComponent(DS);
+  const chip=(t,cls)=>'<span class="badge '+(cls||'')+'" style="margin-right:4px">'+E(t)+'</span>';
+  $('chips').innerHTML=chip(INFO.episodes.length+' 에피소드')+chip(INFO.fps+' fps')+chip(INFO.robot_type||'robot ?')
+    +(INFO.version?chip(INFO.version, INFO.version==='v3.0'?'':'b-warn'):'')
+    +(INFO.project?'<a href="/projects">'+chip('프로젝트 '+INFO.project,'b-run')+'</a>':'');
+  paintDel(); buildList();
+  if(!INFO.episodes.length){ $('vgrid').innerHTML='<p class=muted style="padding:14px;margin:0">에피소드가 없습니다</p>'; return; }
+  const want=parseInt(new URLSearchParams(location.search).get('ep'));
+  const i0=Math.max(0, INFO.episodes.findIndex(e=>e.ep===want));
+  if(URDF_OK){
+    const sides=INFO.bimanual?['left','right']:['main'];
+    const views={}; sides.forEach(s=>{ views[s]=VIEWS_CFG[s]||{x:0, y:(s==='left'?0.12:s==='right'?-0.12:0), yaw_deg:0}; });
+    $('v3d').style.display='';
+    try{ ARM=await window.mountArm3D($('v3d'), sides, views, K3); }
+    catch(e){ console.error(e); $('v3d').style.display='none'; ARM=null; }
+  }
+  select(i0);
+  rpPoll();
+})();
+</script>

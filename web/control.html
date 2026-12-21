@@ -1,0 +1,315 @@
+@@CSS@@@@nav_html@@
+<style>
+.cmain{display:grid;grid-template-columns:360px 1fr;gap:0;height:calc(100vh - 52px)}
+.cpanel{border-right:1px solid var(--line);padding:18px;overflow-y:auto}
+.cmain>*{min-width:0}
+#cst{white-space:normal;overflow-wrap:anywhere;max-width:100%}   /* 긴 연결 오류가 한 줄로 늘어나 패널·화면을 밀어내지 않게 */
+.armhead{font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;
+color:var(--dim);margin:14px 0 8px;border-bottom:1px solid var(--line);padding-bottom:4px}
+.jrow{margin-bottom:16px}
+.jhead{display:flex;justify-content:space-between;font-family:var(--mono);font-size:12px;margin-bottom:4px}
+.jhead .n{color:var(--text)} .jhead .v{color:var(--accent)} .jhead .a{color:var(--dim)}
+.jhead .a.stuck{color:var(--bad);font-weight:600}
+.jrow.stuck .n{color:var(--bad)}
+#warnbox p{margin:0 0 8px}
+input[type=range]{width:100%;accent-color:var(--accent)}
+#right{display:flex;flex-direction:column;min-height:0}
+.cams{display:none;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:1px;
+background:var(--line);border-bottom:1px solid var(--line)}
+.cams .cw{position:relative;background:#000}
+.cams img{width:100%;display:block;max-height:220px;object-fit:contain;background:#000}
+.cams .cl{position:absolute;top:6px;left:10px;font-family:var(--mono);font-size:11px;
+letter-spacing:.1em;text-transform:uppercase;color:#cfd8e3;text-shadow:0 0 4px #000}
+#view{position:relative;background:#0a0d10;min-height:300px;flex:1}
+#view canvas{display:block}
+#nourdf{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+color:var(--dim);font-family:var(--mono);font-size:12px;text-align:center;line-height:2}
+button.estop{background:#4a2020;border-color:var(--bad);color:#ffc9c9;font-family:var(--mono);font-weight:600}
+@media(max-width:820px){
+  .cmain{grid-template-columns:1fr;height:auto}
+  .cpanel{border-right:none;border-bottom:1px solid var(--line);overflow:visible}
+  #right{min-height:auto}
+  #view{min-height:56vh}
+}
+</style>
+<div class=cmain>
+  <div class=cpanel>
+    <div class=toolbar>
+      <span id=cst class=badge>연결 중…</span>
+      <button id=breconn class=primary onclick="reconnect()" style="display:none">다시 연결</button>
+      <button id=btrq onclick="toggleTorque()" disabled>토크 ON</button>
+      <button id=bflw onclick="toggleFollow()" disabled>리더 팔로우 ON</button>
+      <button class=estop onclick="estop()">E-STOP</button>
+      <input type=color id=armcolor value="#ffffff" title="로봇 색상"
+             style="width:34px;height:30px;padding:2px;border-radius:7px;border:1px solid var(--line);background:var(--bg);cursor:pointer">
+    </div>
+    <div id=warnbox></div>
+    @@arm_panels@@
+    <p class=muted>실측값 옆에 <b>오차</b>가 빨갛게 뜨면 그 관절이 명령을 못 따라가는 것입니다
+    (막힘·과부하 보호). 서보 온도도 1초마다 확인합니다.<br>
+    토크 OFF: 손으로 움직이면 값·3D가 따라옵니다.<br>
+    토크 ON: 슬라이더가 목표 (스텝당 최대 @@MAX_STEP_DEG@@° 제한).<br>
+    리더 팔로우: 리더 암을 손으로 움직이면 팔로워가 실시간 미러링 (슬라이더 잠금).<br>
+    이 탭에 들어오면 <b>자동으로 연결</b>합니다 — 따로 누를 버튼이 없습니다.
+    떠나면 자동으로 토크 해제 + 연결 해제됩니다.<br>
+    <b>한 번에 한 탭만</b> 팔을 잡을 수 있습니다. 다른 창에 제어 탭이 열려 있으면 그 창을 먼저 닫으세요.
+    수집 / 실행 / 캘리브레이션 / 포트 감시가 돌고 있어도 연결되지 않습니다.</p>
+  </div>
+  <div id=right>
+    <div class=cams id=cams>@@cam_panels@@</div>
+    <div id=view><div id=nourdf>@@URDF_DIR@@/@@urdf_path@@ 없음<br>
+    URDF와 meshes/ 를 복사하면 3D 표시<br>(슬라이더 제어는 그대로 동작)</div></div>
+  </div>
+</div>
+<script type="importmap">
+{"imports":{"three":"/vendor/three/build/three.module.js",
+"three/addons/":"/vendor/three/examples/jsm/",
+"three/examples/jsm/":"/vendor/three/examples/jsm/",
+"urdf-loader":"/vendor/urdf-loader/URDFLoader.js"}}
+</script>
+<script type="module">
+const JOINTS = @@joints@@;
+const SIDES  = @@sides@@;
+const VIEWS  = @@views_js@@;
+const K3     = @@k3_js@@;   // 기종별 URDF·관절 이름·단위 (SO-ARM101 / OMX)
+const CAMS   = @@cams@@;
+let ws=null, torque=false, follow=false;
+const robots={};                       // side -> URDF root
+const sliders={}, valEls={}, actEls={};   // side -> joint -> el
+const cst=document.getElementById('cst'), btrq=document.getElementById('btrq');
+const bflw=document.getElementById('bflw'), breconn=document.getElementById('breconn');
+let wsErr='';                     // 서버가 보낸 진짜 사유. onclose 가 덮어쓰지 못하게 보관합니다.
+function setStatus(t,cls){ cst.textContent=t; cst.className='badge '+(cls||''); }
+
+function buildSliders(side, lims, actual){
+  const box=document.getElementById('sl_'+side); box.innerHTML='';
+  sliders[side]={}; valEls[side]={}; actEls[side]={};
+  JOINTS.forEach(j=>{
+    const [lo,hi]=lims[j];
+    const row=document.createElement('div'); row.className='jrow';
+    row.innerHTML=`<div class=jhead><span class=n>${j}</span>
+      <span><span class=v>-</span> <span class=a>(-)</span></span></div>
+      <input type=range min=${lo} max=${hi} step=0.5 value=${actual[j]??0}>`;
+    box.appendChild(row);
+    const s=row.querySelector('input');
+    sliders[side][j]=s;
+    valEls[side][j]=row.querySelector('.v');
+    actEls[side][j]=row.querySelector('.a');
+    s.addEventListener('input',()=>{
+      if(ws&&ws.readyState===1){
+        const joints={}; JOINTS.forEach(k=>joints[k]=parseFloat(sliders[side][k].value));
+        ws.send(JSON.stringify({type:'target',side:side,joints}));
+      }
+    });
+  });
+}
+window.toggleTorque=()=>{ if(ws&&ws.readyState===1) ws.send(JSON.stringify({type:'torque',on:!torque})); };
+window.toggleFollow=()=>{ if(ws&&ws.readyState===1) ws.send(JSON.stringify({type:'follow',on:!follow})); };
+window.estop=()=>{ if(ws&&ws.readyState===1) ws.send(JSON.stringify({type:'estop'})); };
+
+window.reconnect=()=>{ try{ws&&ws.close();}catch(e){} openWS(); };
+
+function openWS(){
+  wsErr=''; setStatus('연결 중…',''); breconn.style.display='none';
+  ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws/control');
+  ws.onerror=()=>{ if(!wsErr) wsErr='서버에 닿지 못했습니다 — OpenMimic 이 떠 있는지 확인하세요'; };
+  ws.onmessage=e=>{
+    const d=JSON.parse(e.data);
+    if(d.type==='init'){
+      if(d.error){
+        // 새로고침 직후에는 직전 페이지의 연결 정리가 아직 안 끝났을 수 있어 한 번만 다시 시도합니다
+        // 새로고침 직후엔 이전 연결의 정리(팔 해제·진행 중이던 리더 연결 마무리)가 몇 초 걸릴 수 있어 몇 번 더 시도합니다
+        if(d.code==='owner'&&(window._wsRetried||0)<5){ window._wsRetried=(window._wsRetried||0)+1; wsErr='잠시 후 다시 연결합니다…'; setTimeout(openWS,1500); return; }
+        wsErr=d.error; setStatus(d.error,'b-bad'); return;
+      }
+      window._wsRetried=0;
+      SIDES.forEach(s=>buildSliders(s, d.arms[s].limits, d.arms[s].actual));
+      setStatus('연결됨','b-ok');
+      btrq.disabled=false; bflw.disabled=false;
+      const errs=d.cam_errors||{};
+      if((d.cams&&d.cams.length)||Object.keys(errs).length){
+        document.getElementById('cams').style.display='grid';
+      }
+      (d.cams||[]).forEach(n=>{
+        const img=document.getElementById('cam_'+n);
+        if(img) img.src='/stream/'+encodeURIComponent(n);
+      });
+      // 못 연 카메라는 검은 화면으로 두지 말고 이유를 적습니다.
+      // Setup 에서는 한 대씩 열어 보니 되고 여기서는 안 되는 경우가 많은데,
+      // 대개 USB 대역폭이 모자라거나 두 항목이 같은 장치를 가리킨 것입니다.
+      Object.keys(errs).forEach(n=>{
+        const img=document.getElementById('cam_'+n);
+        if(!img) return;
+        const box=img.parentElement;
+        img.remove();
+        const d2=document.createElement('div');
+        d2.style.cssText='padding:26px 12px;color:#e08a8a;font-family:var(--mono);'
+          +'font-size:11px;line-height:1.7;text-align:center';
+        d2.textContent='열기 실패 — '+errs[n];
+        box.appendChild(d2);
+      });
+    }
+    if(d.type==='state'){
+      torque=d.torque; follow=!!d.follow;
+      btrq.textContent=torque?'토크 OFF':'토크 ON';
+      btrq.disabled=follow;
+      bflw.textContent=follow?'리더 팔로우 OFF':'리더 팔로우 ON';
+      bflw.classList.toggle('primary',follow);
+      let warn='';
+      const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+      SIDES.forEach(side=>{
+        const a=d.arms[side]; if(!a||!sliders[side])return;
+        const stuck=a.stuck||[], hot=a.hot||[];
+        const tag=SIDES.length>1?(side+' '):'';
+        if(stuck.length){
+          const dg=a.diag||{};
+          const lines=stuck.map(j=>{
+            const d=dg[j]||{};
+            return '<br>· <b>'+j+'</b>: '+(d.why||'')
+              +' <span class=mono style="font-size:11px">(Torque_Enable='+(d.torque_enable==null?'?':d.torque_enable)
+              +', load='+(d.load==null?'?':d.load)+', '+(d.temp==null?'?':d.temp+'°C')+')</span>';
+          }).join('');
+          warn+='<p class="badge b-bad">'+tag+'명령을 못 따라가는 관절'+lines+'</p>';
+        }
+        if(hot.length) warn+='<p class="badge '+(a.maxtemp>=65?'b-bad':'b-warn')+'">'+tag
+          +'서보 온도 '+a.maxtemp+'°C: '+hot.join(', ')+(a.maxtemp>=65?' — 즉시 토크를 끄세요':'')+'</p>';
+        if(a.health_stop) warn+='<p class="badge b-bad">'+tag+'서보 상태 이상 — 리더 팔로우·슬라이더를 멈췄습니다: '
+          +esc(a.health_stop)+'</p>';
+        else if(a.health&&a.health.level==='warn'&&a.health.msgs.length)
+          warn+='<p class="badge b-warn">'+tag+'서보 상태: '+a.health.msgs.map(esc).join(' · ')+'</p>';
+        if(a.power_warn&&a.power_warn.length)
+          warn+='<p class="badge b-warn">'+tag+'전원 점검: '+a.power_warn.map(esc).join(' · ')+'</p>';
+        // 양팔에서 이 팔만 꺼져 있으면 (다른 팔은 켜짐) — 이 팔에는 슬라이더·리더 명령이 가지 않습니다
+        if(follow&&a.follow===false&&!a.health_stop)
+          warn+='<p class="badge b-bad" style="white-space:normal">'+tag+'리더 팔로우가 꺼져 있어 이 팔은 리더를 따라가지 않습니다 — 리더 팔로우를 껐다 다시 켜 보세요</p>';
+        else if(torque&&a.torque===false)
+          warn+='<p class="badge b-bad" style="white-space:normal">'+tag+'토크가 켜지지 않아 이 팔은 슬라이더 명령을 받지 않습니다 — 토크 OFF 후 다시 ON 해 보세요</p>';
+        JOINTS.forEach(j=>{
+          if(valEls[side][j])valEls[side][j].textContent=((torque||follow)?(a.target[j]??0):(a.actual[j]??0)).toFixed(1);
+          if(actEls[side][j]){
+            const bad=stuck.indexOf(j)>=0;
+            actEls[side][j].textContent='('+(a.actual[j]??0).toFixed(1)
+              +(bad?', 오차 '+(a.track[j]>0?'+':'')+a.track[j]:'')+')';
+            actEls[side][j].classList.toggle('stuck',bad);
+            const row=actEls[side][j].closest('.jrow');
+            if(row) row.classList.toggle('stuck',bad);
+          }
+          const s=sliders[side][j]; if(!s)return;
+          const armTorque=a.torque!==undefined?a.torque:torque;
+          s.disabled=follow||!armTorque;
+          s.title=(!armTorque&&!follow)?'토크 ON 을 먼저 누르세요':'';
+          if(follow){
+            if(a.target[j]!==undefined)s.value=a.target[j];
+          }else{
+            if(!armTorque&&a.actual[j]!==undefined)s.value=a.actual[j];
+            if(torque&&d.synced&&a.actual[j]!==undefined)s.value=a.actual[j];
+          }
+        });
+        updateRobot(side,a.actual);
+      });
+      if(!torque&&!follow) warn='<p class=muted style="margin:0 0 8px">토크가 꺼져 있습니다. 슬라이더로 움직이려면 <b>토크 ON</b>, '
+        +'리더를 따라 움직이려면 <b>리더 팔로우 ON</b>을 누르세요. 지금은 손으로 움직이면 값·3D 가 따라옵니다.</p>'+warn;
+      // 오류 문구를 그대로 보여 줍니다 (양팔이면 'right: …' 처럼 어느 팔인지 붙어 옵니다)
+      if(d.err) warn='<p class="badge b-bad" style="white-space:normal">오류 — '+esc(d.err)+'</p>'+warn;
+      document.getElementById('warnbox').innerHTML=warn;
+      if(d.err){ if(cst.textContent!=='bus error') setStatus('bus error','b-bad'); }
+      else if(cst.textContent==='bus error') setStatus('연결됨','b-ok');     // 오류가 풀리면 배지도 되돌림
+    }
+  };
+  // 서버는 오류를 보낸 직후 소켓을 닫습니다. 사유를 지우지 말 것 —
+  // 여기서 덮어쓰면 화면엔 'disconnected' 만 남아 원인을 알 수 없습니다.
+  ws.onclose=()=>{
+    setStatus(wsErr||'연결 끊김 — 다시 연결을 누르세요','b-bad');
+    btrq.disabled=true; bflw.disabled=true; breconn.style.display='';
+  };
+}
+addEventListener('pagehide',()=>{ try{ws&&ws.close();}catch(e){} });
+openWS();
+
+// ---------- Three.js URDF ----------
+let updateRobot=()=>{};
+function showViewMsg(t){
+  const el=document.getElementById('nourdf');
+  el.style.display='flex'; el.innerHTML=t;
+}
+(async()=>{
+  const st=await (await fetch('/api/ctlstate')).json();
+  if(!st.urdf) return;
+  try{
+  document.getElementById('nourdf').style.display='none';
+  const THREE=await import('three');
+  const {OrbitControls}=await import('three/addons/controls/OrbitControls.js');
+  const URDFLoader=(await import('urdf-loader')).default;
+  const view=document.getElementById('view');
+  const scene=new THREE.Scene(); scene.background=new THREE.Color(0x0a0d10);
+  const cam=new THREE.PerspectiveCamera(50,1,0.01,10);
+  const zoom=SIDES.length>1?1.7:1.0;
+  cam.position.set(0.4*zoom,0.35*zoom,0.4*zoom);
+  const ren=new THREE.WebGLRenderer({antialias:true}); view.appendChild(ren.domElement);
+  const ctl=new OrbitControls(cam,ren.domElement); ctl.target.set(0,0.12,0);
+  scene.add(new THREE.HemisphereLight(0xffffff,0x223344,1.1));
+  const dl=new THREE.DirectionalLight(0xffffff,1.2); dl.position.set(1,2,1); scene.add(dl);
+  scene.add(new THREE.GridHelper(SIDES.length>1?1.6:1, SIDES.length>1?32:20, 0x28303a,0x1b222a));
+  function resize(){const w=view.clientWidth,h=view.clientHeight;ren.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();}
+  new ResizeObserver(resize).observe(view); resize();
+  const picker=document.getElementById('armcolor');
+  try{ picker.value=localStorage.getItem('armColor2')||'#ffffff'; }catch(e){ picker.value='#ffffff'; }
+  function applyColor(hex){
+    Object.values(robots).forEach(r=>r.traverse(o=>{
+      if(!o.isMesh) return;
+      if(!o.userData.recolored){
+        // URDF 가 이미 본체(3d_printed)와 서보(sts3215)를 material 이름으로
+        // 나눠 놨습니다. 교체하면 이름이 사라지니 먼저 적어 둡니다.
+        o.userData.urdfMat = (o.material && o.material.name) || '';
+        o.material=new THREE.MeshStandardMaterial({metalness:0.15,roughness:0.55});
+        o.userData.recolored=true;
+      }
+      if(K3.motor_mat && o.userData.urdfMat===K3.motor_mat){
+        // 서보는 URDF 색(0.1,0.1,0.1)을 그대로 둡니다 — 다 같은 색이면 형태가 안 보입니다.
+        o.material.color.set('#1a1a1a');
+        o.material.roughness=0.35;
+      } else {
+        o.material.color.set(hex);
+      }
+    }));
+    try{ localStorage.setItem('armColor2',hex); }catch(e){}
+  }
+  picker.addEventListener('input',()=>applyColor(picker.value));
+  // URDFLoader.load 의 콜백은 parse 직후에 불립니다 — STL 은 아직 로딩 중입니다.
+  // 그래서 여기서 칠하면 빈 트리를 칠하는 꼴이고, 나중에 도착한 메시가
+  // URDF 자체 material(3d_printed = 노랑)을 그대로 들고 옵니다.
+  // LoadingManager 가 비는 시점에 다시 칠해야 합니다.
+  const mgr=new THREE.LoadingManager();
+  mgr.onLoad=()=>applyColor(picker.value);
+  SIDES.forEach((side,i)=>{
+    const loader=new URDFLoader(mgr);
+    loader.workingPath='/urdf/';
+    loader.packages='/urdf';           // package://xxx/ 형태도 /urdf/로 해석
+    loader.load(K3.urdf,
+      r=>{
+        // URDF 는 Z-up / X-forward. -90° 눕히면 URDF X → three X(앞), URDF Y → three -Z(왼쪽).
+        // Euler 'XYZ' 는 R = Rx·Ry·Rz 라 z 성분이 먼저 적용됨 → URDF 기준 yaw 가 됩니다.
+        const v=VIEWS[side]||{x:0,y:0,yaw_deg:0};
+        r.rotation.set(-Math.PI/2, 0, v.yaw_deg*Math.PI/180);
+        r.position.set(v.x, 0, -v.y);        // 앞뒤=X, 좌우=−Z
+        robots[side]=r; scene.add(r); applyColor(picker.value);
+      },
+      undefined,
+      e=>{console.error(e);showViewMsg('URDF 로드 실패<br>'+(e?.message||e));});
+  });
+  (function anim(){requestAnimationFrame(anim);ctl.update();ren.render(scene,cam);})();
+  updateRobot=(side,actual)=>{
+    const robot=robots[side];
+    if(!robot||!actual)return;
+    JOINTS.forEach(j=>{
+      const jt=robot.joints?.[K3.map[j]||j]; if(!jt)return;
+      const v=actual[j]; if(v===undefined)return;
+      if(j==='gripper'){
+        const g=K3.gripper, lo=g?g.lo:(jt.limit?.lower??0), hi=g?g.hi:(jt.limit?.upper??1);
+        jt.setJointValue(lo+(hi-lo)*(v/100));
+      }else jt.setJointValue((K3.sign[j]||1)*v*K3.scale);
+    });
+  };
+  }catch(e){ console.error(e); showViewMsg('3D 초기화 실패<br>'+(e?.message||e)); }
+})();
+</script>
