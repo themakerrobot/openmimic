@@ -687,6 +687,9 @@ X-VLA·MolmoAct2·pi0 계열·GR00T 등 CUDA 전용 대형 모델은 Intel PC �
 |---|---|
 | `openmimic_routes_data.py` | 프로젝트 · 데이터셋(검토·내려받기·올리기·태스크 설명 바꾸기·합치기) · 수집 |
 | `openmimic_routes_train.py` | 학습 · 모델(내보내기·가져오기·이어서 학습) · 허브(HF Jobs 클라우드 학습 포함) · OpenVINO 변환 |
+| `openmimic_routes_run.py` | 실행(rollout 실시간 모니터·시도 기록) · 에피소드 재생 |
+| `openmimic_routes_control.py` | 제어 (팔 연결·수동 제어 WebSocket · 카메라 · 3D 미리보기 파일) |
+| `openmimic_routes_setup.py` | 셋업(포트·카메라) · 셋업 마법사 · 환경 · 캘리브레이션 · 캘리브레이션 파일 모음 |
 | `openmimic_routes_jobs.py` | 작업 · 데이터셋 영상(`/videos`) |
 
 - main 의 설정·상태·도우미는 `import main as om` 후 `om.X` 로 씁니다. `CFG` · `ARMS` · `BIMANUAL` · `SIDES` 처럼 실행 중 다시
