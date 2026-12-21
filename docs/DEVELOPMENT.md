@@ -30,7 +30,8 @@
 
 | 파일 | 설명 |
 |---|---|
-| `main.py` | 웹 툴 전체 (FastAPI, port 8080 — 경로·상태·화면 함수). `python main.py --worker record <jid>` 로 수집 worker 도 겸함 |
+| `main.py` | 웹 툴의 본체 (FastAPI 앱 · 미들웨어, port 8080 — 설정·상태·공용 도우미). `python main.py --worker record <jid>` 로 수집 worker 도 겸함 |
+| `openmimic_routes_*.py` | 화면·API 경로 — 아래 [경로 모듈](#경로-모듈-openmimic_routes_py) |
 | `web/` · `openmimic_web.py` | 화면 HTML·CSS·JS 조각 — 아래 [화면 파일](#화면-파일-web) |
 | `openmimic.sh` | 켜기·끄기·상태·업데이트·자동 시작(systemd --user). 항상 `activate.sh` 로 환경을 켜고 실행 |
 | `tools_armcheck.py` | SO-ARM101(STS3215) 팔 점검 — 포트·카메라 탭·마법사 진단과 CLI 공용 |
@@ -670,13 +671,36 @@ X-VLA·MolmoAct2·pi0 계열·GR00T 등 CUDA 전용 대형 모델은 Intel PC �
 
 - 파일 안의 `@@이름@@` 자리에 같은 이름의 키워드 인자가 `format(값, "")` 으로 들어갑니다. 나머지 글자는 그대로 나갑니다.
   f-string 이 아니라서 JS 의 `{ }` 를 `{{ }}` 로, `\n` 을 `\\n` 으로 두 번 쓰지 않습니다 (예전 판에서 JS 문법 오류가 나던 원인).
-- 파일의 자리와 넘긴 인자가 다르면 `TypeError` 로 바로 멈춥니다. `tests/test_web_templates.py` 가 `main.py` 의 모든 `WEB.render` 호출을
+- 파일의 자리와 넘긴 인자가 다르면 `TypeError` 로 바로 멈춥니다. `tests/test_web_templates.py` 가 `main.py`·경로 모듈의 모든 `WEB.render` 호출을
   그려 보지 않고 정적으로 대조합니다 (잘 안 그려지는 분기의 오타까지).
 - 인자는 그 자리에서 계산해 넘기므로, 예전 f-string 과 평가 순서·횟수가 같습니다. 모듈 수준 조각(`CSS`, `ARM3D_JS`, `SETUP_HTML` …)은
   import 때 한 번 그려 두고 다른 조각에 자리 값으로 넘깁니다.
 - 파일을 고치면 재시작 없이 다음 요청부터 반영됩니다 (수정 시각 확인). 줄바꿈은 `.gitattributes` 로 어느 OS 에서나 LF 입니다.
 - 한/영 전환은 응답 위에서 하므로 그대로입니다. `web/` 파일의 한국어도 사전 키 조각이 됩니다.
 - 옮길 때 모든 GET 화면(한·영, 대기·작업 중 상태)의 응답을 옮기기 전과 바이트 단위로 대조했습니다.
+
+## 경로 모듈 (`openmimic_routes_*.py`)
+
+화면·API 경로(`@app.get` · `@app.post` · `@app.websocket`)는 탭별 모듈에 있고, 그 경로만 쓰는 도우미·상수도 같이 있습니다.
+
+| 모듈 | 경로 |
+|---|---|
+| `openmimic_routes_train.py` | 학습 · 모델(내보내기·가져오기·이어서 학습) · 허브(HF Jobs 클라우드 학습 포함) · OpenVINO 변환 |
+| `openmimic_routes_jobs.py` | 작업 · 데이터셋 영상(`/videos`) |
+
+- main 의 설정·상태·도우미는 `import main as om` 후 `om.X` 로 씁니다. `CFG` · `ARMS` · `BIMANUAL` · `SIDES` 처럼 실행 중 다시
+  대입되는 전역이 있어서, `from main import X` 로 가져오면 import 때의 낡은 값을 계속 쓰게 됩니다 (낡은 팔 객체로 팔을 다룰 수 있음).
+  `om.X` 는 늘 지금 값을 읽고, 테스트의 `monkeypatch.setattr(main, ...)` 도 그대로 통합니다. 예전에 함수 안에서 `global X` 로 바꾸던 곳은
+  `om.X = ...` 입니다.
+- 경로는 모듈이 import 될 때 main 의 `app` 에 바로 붙습니다(`app = om.app`). `APIRouter` + `include_router` 를 쓰지 않는 것은
+  FastAPI 판에 따라 `app.routes` 모양이 달라지기 때문입니다 (0.168 은 묶음 하나로 넣음). 모듈은 `main.py` 맨 끝에서 원래 경로 순서대로
+  import 합니다 — 경로는 먼저 붙은 것부터 맞춰 보므로 순서가 바뀌면 다른 함수가 응답할 수 있습니다.
+- `python main.py` 로 켜면 이 파일의 모듈 이름이 `__main__` 이라, 맨 위에서 `sys.modules["main"]` 에도 같은 모듈을 넣습니다.
+  그러지 않으면 경로 모듈의 `import main` 이 main.py 를 한 번 더 실행해 상태가 둘로 갈라집니다.
+- `tests/test_routes_modules.py` 가 모든 `om.X` 가 main 에 있는지(오타·지운 이름), `from main import` 가 없는지, 모듈마다 경로가 한 덩어리로
+  한 번씩 붙었는지 확인합니다.
+- 옮길 때 경로 표(경로·메서드·함수 이름·응답 종류)가 같고, 순서가 바뀐 경로끼리 같은 요청에 맞을 수 없음을 확인했고, 모든 GET 화면(한·영,
+  대기·작업 중 상태)의 응답을 옮기기 전과 바이트 단위로 대조했습니다.
 
 ## 한/영 전환 (i18n)
 
@@ -768,7 +792,8 @@ ruff check --select F,E9 --exclude vendor .      # 이름 오류·문법 오류
 | `test_dataset_edit.py` | 태스크 설명 바꾸기(한 에피소드·백업·하드링크), 합치기(구성 다른 데이터셋 거부·결과 에피소드 수) — 실제 `lerobot-edit-dataset` |
 | `test_bench.py` | 메모리·시간 예상 — 참고값, 카메라 수·배치 어림, VRAM·RAM 경고, 이 기기 `.md`(예전 판)·`.json` 우선, `tools_policybench` 저장 형식, `/api/train/check` |
 | `test_update_check.py` | 업데이트 알림 — 원격에 새 커밋 2개면 2, 작업 폴더는 그대로, git 저장소가 아니면 조용히, `OPENMIMIC_UPDATE_CHECK=0` |
-| `test_web_templates.py` | `web/` 조각 — 모든 `WEB.render` 호출의 인자 이름 = 파일의 자리, 안 쓰는 파일 없음, 자리 채우기 규칙 |
+| `test_web_templates.py` | `web/` 조각 — `main.py`·경로 모듈의 모든 `WEB.render` 호출의 인자 이름 = 파일의 자리, 안 쓰는 파일 없음, 자리 채우기 규칙 |
+| `test_routes_modules.py` | 경로 모듈 — 모든 `om.X` 가 main 에 있음, `from main import` 없음, 모듈마다 경로가 한 덩어리로 한 번씩 붙음 |
 | `test_get_scripts.py` | 한 줄 설치 — `get.sh`(Linux, root 아닐 때) · `get.ps1`(Windows, `iex`) 를 이 레포를 원격 삼아 설치 단계 없이: 받기·명령·바로 가기·다시 실행·고친 파일이 있으면 멈춤 |
 
 CI(`.github/workflows/tests.yml`)는 push·PR 마다 Ubuntu 24.04 와 Windows 에서 같은 일을 합니다 — `lerobot_conda.sh` 의 `LEROBOT_COMMIT` 을

@@ -8,6 +8,9 @@
 - 화면이 바뀌었으면 `docs/img/` 의 해당 캡처를 다시 찍는다 (README 에 쓰인 이미지).
 - 실행 파일은 `main.py`(켜고 끄는 도구는 `openmimic.sh`), 보조 모듈은 `openmimic_*.py`, 도구는 `tools_*.py`. 런타임 파일은 `openmimic_*` 이름으로 레포 폴더(또는 `OPENMIMIC_HOME`)에 생긴다.
 - 화면 문자열을 바꾸면 영어 사전(`openmimic_i18n_en.json`)에도 반영한다.
+- 화면·API 경로(`@app.get` 등)는 `openmimic_routes_*.py` 에 둔다. 그 안에서 main 의 설정·상태·도우미는 `import main as om` 후 `om.X` 로 쓰고
+  `from main import X` 는 쓰지 않는다 (실행 중 다시 대입되는 전역이 낡은 값이 되고, 테스트의 monkeypatch 가 안 통함). 새 모듈은 `main.py` 끝의 import 목록에
+  경로 순서대로 넣는다.
 - 큰 화면 HTML·CSS·JS 는 `web/` 파일에 둔다. 파이썬 값은 `@@이름@@` 자리에 `WEB.render("<파일>", 이름=값)` 으로 넣는다 (f-string 이 아니므로 JS 의 `{}`·`\n` 을 두 번 쓰지 않는다).
 - 화면·문서·안내 문구에서 기기를 나열할 때는 **Intel 을 NVIDIA(Thor·CUDA)보다 먼저** 쓴다 (표의 행 순서 포함).
 - 화면에 보이는 탭·제목은 한국어 이름(셋업 · 캘리브레이션 · 제어 · 수집 · 데이터셋 · 학습 · 모델 · 실행 · 프로젝트 · 허브 · 작업)으로 쓴다.
