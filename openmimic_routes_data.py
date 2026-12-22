@@ -573,7 +573,7 @@ def api_delete(ds: str):
     if old.exists() and om.load_dsmeta().get(f"{ds}_old", {}).get("backup_of") != ds:
         return JSONResponse({"error": f"{ds}_old 라는 데이터셋이 따로 있습니다 — lerobot 이 백업하면서 지워버리므로 "
                                       f"먼저 이름을 바꾸세요"}, status_code=400)
-    argv = ["lerobot-edit-dataset",
+    argv = [*P.LEROBOT_EDIT,
             "--repo_id", f"local/{ds}",
             "--root", str(root),
             "--new_root", str(root),
@@ -669,7 +669,7 @@ async def api_dataset_tasks(ds: str, req: Request):
     # draccus 는 값을 YAML 로 읽습니다 — JSON(ASCII 이스케이프)은 YAML 이라 따옴표·쉼표·한글이 그대로 들어갑니다
     op = ([f"--operation.episode_tasks={json.dumps({str(e): task for e in sorted(set(eps))})}"] if eps is not None
           else [f"--operation.new_task={om.cli_str(task)}"])
-    argv = ["lerobot-edit-dataset", f"--repo_id=local/{ds}", f"--root={om.DATA_ROOT / ds}",
+    argv = [*P.LEROBOT_EDIT, f"--repo_id=local/{ds}", f"--root={om.DATA_ROOT / ds}",
             "--operation.type=modify_tasks"] + op
     try:
         jid = om.start_job("dsedit", argv)
@@ -719,7 +719,7 @@ async def api_dataset_merge(req: Request):
         return JSONResponse({"error": "새 데이터셋 이름은 영문/숫자/._- 만 (_old 로 끝나지 않게)"}, status_code=400)
     if (om.DATA_ROOT / name).exists():
         return JSONResponse({"error": f"이미 있는 이름: {name}"}, status_code=400)
-    argv = ["lerobot-edit-dataset", f"--new_repo_id=local/{name}", f"--new_root={om.DATA_ROOT / name}",
+    argv = [*P.LEROBOT_EDIT, f"--new_repo_id=local/{name}", f"--new_root={om.DATA_ROOT / name}",
             "--operation.type=merge",
             f"--operation.repo_ids={json.dumps([f'local/{d}' for d in srcs])}",
             f"--operation.roots={json.dumps([str(om.DATA_ROOT / d) for d in srcs])}"]

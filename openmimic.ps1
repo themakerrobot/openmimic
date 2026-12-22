@@ -24,6 +24,8 @@ $PidFile = Join-Path $Dir 'openmimic_server.pid'
 $LogFile = Join-Path $Dir 'openmimic.log'
 $Port = 8080
 $EnvDir = Join-Path $env:USERPROFILE 'miniforge3\envs\openmimic'
+$Bundled = Test-Path (Join-Path $Dir 'python\python.exe')                 # 압축을 풀어 쓰는 판 (conda·git 없음)
+if ($Bundled) { $EnvDir = Join-Path $Dir 'python' }
 $OldTask = 'OpenMimic'                                                     # 예전 판이 만든 작업 스케줄러 항목 (있으면 지움)
 $StartupDir = [Environment]::GetFolderPath('Startup')
 $StartupLnk = Join-Path $StartupDir 'OpenMimic.lnk'
@@ -172,6 +174,11 @@ function Show-Status {
 }
 
 function Update-OpenMimic {
+    if ($Bundled) {
+        Write-Host "압축을 풀어 쓰는 판은 새 zip 을 받아 업데이트합니다: https://huggingface.co/leeyunjai/openmimic/tree/main/release"
+        Write-Host "새 폴더에 푼 뒤 이 폴더의 data · outputs · openmimic_*.json · openmimic_envs 를 옮기면 데이터·설정이 이어집니다"
+        exit 1
+    }
     Set-Location $Dir
     $a = Invoke-Native { git diff --quiet 2>$null; $LASTEXITCODE }
     $b = Invoke-Native { git diff --cached --quiet 2>$null; $LASTEXITCODE }

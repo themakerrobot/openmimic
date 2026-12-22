@@ -47,6 +47,7 @@
 | `openmimic_motors.py` | lerobot 모터 버스의 SDK 내부 기능(에러 비트를 무시한 쓰기·포트 놓기/닫기·ID 스캔·모델 표·진단용 원시 읽기/쓰기 `RawIO`)을 모은 곳 — `main.py`·`tools_armcheck.py`·`tools_dxlcheck.py` 는 이 파일만 거칩니다. lerobot 이 모터 계층을 바꾸면 이 파일만 고칩니다 |
 | `tests/` · `pytest.ini` | pytest 시험 모음 — 아래 [테스트](#테스트) |
 | `.github/workflows/tests.yml` | GitHub Actions — Linux·Windows 에서 ruff + pytest |
+| `.github/workflows/windows-bundle.yml` | GitHub Actions — 압축을 풀어 바로 쓰는 Windows 판 만들기 — 아래 [Windows 압축판](#windows-압축판) |
 | `openmimic_platform.py` | Linux / Windows 차이를 모은 곳 — 시리얼 포트·카메라 나열과 식별자 해석, 작업 프로세스 띄우기·중지·생존 확인, 공유 폴더, OS 별 안내 문구 |
 | `plugins/lerobot_robot_bi_omx/` | 양팔 OMX 팔로워 `bi_omx_follower` (lerobot 플러그인) |
 | `plugins/lerobot_teleoperator_bi_omx/` | 양팔 OMX 리더 `bi_omx_leader` |
@@ -780,6 +781,26 @@ Intel NPU·GPU 드라이버는 설치하지 않고 점검·안내만 합니다. 
   `git rev-parse @{u}` → `git fetch --quiet --no-tags <remote> <branch>` → `git rev-list --count HEAD..@{u}` 를 돌려 `UPDATE` 에 적고,
   `nav_html` 이 0 보다 크면 '업데이트 있음' 칩을 붙입니다. 작업 폴더·HEAD 는 바꾸지 않습니다. `GIT_TERMINAL_PROMPT=0` 이라 인증을 묻지 않고,
   Windows 는 `CREATE_NO_WINDOW`. 끄기: `OPENMIMIC_UPDATE_CHECK=0`.
+
+## Windows 압축판
+
+`.github/workflows/windows-bundle.yml` 이 conda·git 없이 압축만 풀면 켜지는 판을 세 가지로 만듭니다.
+
+| 파일 | PyTorch | 쓰는 곳 |
+|---|---|---|
+| `openmimic-<버전>-win64.zip` | CPU + OpenVINO | 일반 PC, Intel NPU·GPU·CPU 추론 |
+| `openmimic-<버전>-win64-intel-gpu.zip` | XPU + OpenVINO | 위와 같고 Intel GPU 학습까지 |
+| `openmimic-<버전>-win64-nvidia.zip` | CUDA 13 | NVIDIA GPU |
+
+- **올리기**: 저장소 secret `HF_TOKEN`(write)을 등록하고 Actions → `windows-bundle` → Run workflow 에 버전(`0.1.0`)을 넣습니다.
+  Hugging Face `leeyunjai/openmimic` 의 `release/` 에 zip 과 `.sha256` 을 올리고, `latest.json` 을 바꾸고, 이전 버전 zip 을 지우고,
+  내려받기 링크를 적은 GitHub Release `v<버전>` 을 만듭니다. GitHub Release 는 파일 하나가 2 GiB 를 못 넘어 zip 을 직접 붙이지 않습니다.
+- **시험 빌드**: 버전을 비우고 실행하거나 workflow 파일을 고쳐 `main` 에 올리면 업로드 없이 zip 이 artifact 로 5일간 남습니다.
+- **검사**: 만든 zip 을 한글·공백이 든 폴더에 새로 풀어, 인터넷을 막고 `OpenMimic.bat` 으로 켜서 화면을 열고, 그 파이썬으로 `tests/` 를 돌립니다.
+- **구조**: 레포 파일 + `python\`(NuGet CPython + 패키지) + `data\torch`(ResNet18) + `openmimic_bundle.json`. `activate.ps1`·`openmimic.ps1` 은
+  폴더 안에 `python\python.exe` 가 있으면 conda 대신 그것을 씁니다. torch·lerobot 버전은 `install.ps1` 에서 읽습니다.
+- pip 이 만드는 `Scripts\*.exe` 에는 빌드한 PC 의 경로가 박혀 있어 빼고 넣습니다 — 앱에서 도구를 부를 때는 `sys.executable -m …` 로 부르세요.
+- **업데이트 알림**: `openmimic_bundle.json` 이 있으면 git 대신 거기 적힌 `latest.json` 의 버전과 비교합니다 (`check_bundle_update`).
 
 ## 테스트
 

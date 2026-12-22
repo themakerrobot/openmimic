@@ -1,0 +1,293 @@
+name: windows-bundle
+
+# 압축을 풀고 OpenMimic.bat 을 더블클릭하면 켜지는 Windows 판 (conda·git·설치 과정 없음).
+#   cpu   openmimic-<버전>-win64.zip            PyTorch CPU + OpenVINO (Intel NPU·GPU·CPU 추론)
+#   xpu   openmimic-<버전>-win64-intel-gpu.zip  위와 같고 PyTorch XPU — Intel GPU 로 학습까지
+#   cu130 openmimic-<버전>-win64-nvidia.zip     PyTorch CUDA 13
+# 안에 든 것: CPython (python.org 의 NuGet 패키지 — 옮겨도 되는 전체 설치) · install.ps1 과 같은 버전의 패키지 · 앱 · ACT 백본 가중치.
+#
+# 버전을 넣고 실행하면 zip 을 Hugging Face(HF_REPO, release/)에 올리고, latest.json 을 바꾸고, 내려받기 링크를 적은 GitHub Release 를 만듭니다.
+# GitHub Release 에 파일을 직접 붙이지 않는 이유: 파일 하나가 2 GiB 를 넘을 수 없습니다.
+# 버전 없이 실행하거나 이 파일을 고쳐 올리면 시험 빌드 — 올리지 않고 zip 을 실행 결과(artifact)로만 남깁니다.
+# 필요한 것: 저장소 secret HF_TOKEN (write).
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "올릴 버전 (예: 0.1.0). 비우면 시험 빌드"
+        type: string
+        default: ""
+  push:
+    branches: [main]
+    paths: [.github/workflows/windows-bundle.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-bundle-${{ inputs.version || 'trial' }}
+  cancel-in-progress: ${{ !inputs.version }}
+
+env:
+  PY_VERSION: "3.12.10"      # NuGet 에 있는 마지막 3.12 실행 파일 판
+  HF_REPO: leeyunjai/openmimic
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 버전 형식 · HF_TOKEN (올릴 때만)
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          [ -z "$VERSION" ] && { echo "시험 빌드"; exit 0; }
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::버전은 0.1.0 형식으로 넣으세요: $VERSION"; exit 1; }
+          [ -n "$HF_TOKEN" ] || { echo "::error::저장소 secret HF_TOKEN 이 없습니다"; exit 1; }
+
+  bundle:
+    needs: check
+    name: ${{ matrix.torch }}
+    runs-on: windows-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {torch: cpu, suffix: ""}
+          - {torch: xpu, suffix: "-intel-gpu"}
+          - {torch: cu130, suffix: "-nvidia"}
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      PIP_NO_CACHE_DIR: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      PYTHONUTF8: "1"
+      PYTHONNOUSERSITE: "1"
+      GIT_LFS_SKIP_SMUDGE: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Python (NuGet)
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $root = Join-Path $env:RUNNER_TEMP 'build\OpenMimic'
+          New-Item -ItemType Directory -Force $root | Out-Null
+          $pkg = Join-Path $env:RUNNER_TEMP 'python.zip'
+          Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/python/$env:PY_VERSION/python.$env:PY_VERSION.nupkg" -OutFile $pkg
+          Expand-Archive $pkg (Join-Path $env:RUNNER_TEMP 'python-nuget')
+          Move-Item (Join-Path $env:RUNNER_TEMP 'python-nuget\tools') "$root\python"
+          $py = "$root\python\python.exe"
+          & $py -m ensurepip --upgrade
+          & $py -m pip install --upgrade --no-warn-script-location pip wheel 'setuptools<81'
+          "ROOT=$root" >> $env:GITHUB_ENV
+          "PY=$py" >> $env:GITHUB_ENV
+          "ZIP=openmimic-$(if ($env:VERSION) { $env:VERSION } else { 'trial' })-win64${{ matrix.suffix }}.zip" >> $env:GITHUB_ENV
+
+      # 버전·커밋은 install.ps1 한 곳에만 적습니다
+      - name: PyTorch (${{ matrix.torch }}) · LeRobot · OpenMimic 의존성
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $src = Get-Content install.ps1 -Raw -Encoding utf8
+          $commit = [regex]::Match($src, "LerobotCommit = '([0-9a-f]{40})'").Groups[1].Value
+          $torch = [regex]::Matches([regex]::Match($src, 'TorchPkgs = @\((.*?)\)').Groups[1].Value, "'([^']+)'") | ForEach-Object { $_.Groups[1].Value }
+          if (-not $commit -or $torch.Count -ne 2) { throw 'install.ps1 에서 버전을 읽지 못했습니다' }
+          & $env:PY -m pip install --no-warn-script-location --index-url https://download.pytorch.org/whl/${{ matrix.torch }} @torch
+          $pin = Join-Path $env:RUNNER_TEMP 'torch-pin.txt'
+          & $env:PY -c "import importlib.metadata as m; [print(p + '==' + m.version(p).split('+')[0]) for p in ('torch', 'torchvision')]" | Set-Content $pin
+          $env:PIP_CONSTRAINT = $pin
+          & $env:PY -m pip install --no-warn-script-location "lerobot[feetech,dynamixel,training,diffusion,smolvla] @ git+https://github.com/huggingface/lerobot@$commit"
+          & $env:PY -m pip uninstall -y torchcodec
+          & $env:PY -m pip install --no-warn-script-location 'av>=15.0.0,<16.0.0' 'fastapi<1.0' uvicorn 'websockets>=12' psutil pygrabber
+          & $env:PY -m pip install --no-deps ./plugins/lerobot_robot_bi_omx ./plugins/lerobot_teleoperator_bi_omx ./plugins/lerobot_policy_act2
+          if ('${{ matrix.torch }}' -ne 'cu130') { & $env:PY -m pip install --no-warn-script-location 'openvino>=2025.4' 'nncf>=2.19' }
+          & $env:PY -m pip list
+          "LEROBOT_COMMIT=$commit" >> $env:GITHUB_ENV
+
+      - name: Visual C++ 런타임을 python.exe 옆에
+        # torch DLL 이 씁니다 — 재배포 패키지가 없는 PC 에서 "import torch" 가 WinError 126 으로 실패하지 않게
+        run: |
+          foreach ($d in 'msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll', 'msvcp140_atomic_wait.dll', 'msvcp140_codecvt_ids.dll',
+                         'vcruntime140.dll', 'vcruntime140_1.dll', 'concrt140.dll', 'vcomp140.dll') {
+            $s = Join-Path $env:WINDIR "System32\$d"; $t = Join-Path $env:ROOT "python\$d"
+            if ((Test-Path $s) -and -not (Test-Path $t)) { Copy-Item $s $t; "copied $d" }
+          }
+
+      - name: 앱 · ACT 백본 가중치
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $skip = '^(tests/|docs/|\.git|CLAUDE\.md$|README|pytest\.ini$|get\.|install\.ps1$|lerobot_conda\.sh$|activate\.sh$|openmimic\.sh$|tools_(act2bench|jscheck)\.py$)'
+          foreach ($f in (git ls-files)) {
+            if ($f -match $skip) { continue }
+            $dst = Join-Path $env:ROOT $f
+            New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
+            Copy-Item $f $dst
+          }
+          $info = [ordered]@{ version = $env:VERSION; variant = '${{ matrix.torch }}'; commit = $env:GITHUB_SHA; lerobot = $env:LEROBOT_COMMIT
+                              latest = $(if ($env:VERSION) { "https://huggingface.co/$env:HF_REPO/resolve/main/release/latest.json" } else { '' }) }
+          $info | ConvertTo-Json | Set-Content -Encoding utf8NoBOM (Join-Path $env:ROOT 'openmimic_bundle.json')
+          $env:TORCH_HOME = Join-Path $env:ROOT 'data\torch'
+          & $env:PY -c "import torchvision; torchvision.models.resnet18(weights='IMAGENET1K_V1'); print('resnet18 OK')"
+
+      - name: 실행에 필요 없는 것 빼기
+        run: |
+          $sp = Join-Path $env:ROOT 'python\Lib\site-packages'
+          & $env:PY -m pip uninstall -y cmake
+          Remove-Item -Recurse -Force "$sp\torch\include", "$env:ROOT\python\Lib\test" -ErrorAction SilentlyContinue
+          # 빌드용 import 라이브러리와 디버그 심볼
+          Get-ChildItem -Recurse -File "$env:ROOT\python" -Include *.lib, *.pdb, *.ilk, *.exp | Remove-Item -Force
+          # 이 실행 파일들에는 빌드한 PC 의 경로가 박혀 있어 다른 폴더에서 안 뜹니다 (앱은 python -m 으로 부릅니다). hf 만 새로 만듭니다
+          Remove-Item "$env:ROOT\python\Scripts\*.exe" -Force
+          '@"%~dp0..\python.exe" -X utf8 -m huggingface_hub.cli.hf %*' | Set-Content -Encoding ascii "$env:ROOT\python\Scripts\hf.cmd"
+          Get-ChildItem -Recurse -Directory -Filter __pycache__ $env:ROOT | Remove-Item -Recurse -Force
+
+      - name: 압축
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          function MB($p) { '{0,8:N0} MB' -f ((Get-ChildItem -Recurse -File $p | Measure-Object Length -Sum).Sum / 1MB) }
+          $full = MB $env:ROOT
+          $torch = MB "$env:ROOT\python\Lib\site-packages\torch"
+          Push-Location (Split-Path $env:ROOT)
+          7z a -tzip -mx=5 -bso0 -bsp0 (Join-Path $env:GITHUB_WORKSPACE $env:ZIP) OpenMimic
+          Pop-Location
+          $r = "zip    $('{0,8:N0} MB' -f ((Get-Item $env:ZIP).Length / 1MB))`nfull   $full`ntorch  $torch"
+          $r
+          "### $env:ZIP`n``````n$r`n``````" >> $env:GITHUB_STEP_SUMMARY
+          Remove-Item -Recurse -Force (Split-Path $env:ROOT)      # 디스크 여유 — 아래 시험은 압축을 새로 풀어서
+
+      - name: 새 폴더에 풀고 인터넷 없이 켜 보기
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $where = Join-Path $env:RUNNER_TEMP '바탕 화면'          # 한글·공백이 든 경로 (한국어 Windows 의 흔한 자리)
+          7z x -bso0 -bsp0 $env:ZIP "-o$where"
+          $app = Join-Path $where 'OpenMimic'
+          "APP=$app" >> $env:GITHUB_ENV
+          $env:HTTP_PROXY = $env:HTTPS_PROXY = 'http://127.0.0.1:9'; $env:NO_PROXY = '127.0.0.1,localhost'; $env:HF_HUB_OFFLINE = '1'
+          $p = Start-Process cmd.exe -ArgumentList '/c', 'OpenMimic.bat' -WorkingDirectory $app -PassThru -NoNewWindow `
+                 -RedirectStandardOutput app.log -RedirectStandardError app.err
+          try {
+            $ok = $false
+            foreach ($i in 1..90) {
+              try { $r = Invoke-WebRequest -NoProxy -TimeoutSec 5 http://127.0.0.1:8080/jobs; $ok = $true; break } catch { Start-Sleep 2 }
+            }
+            if (-not $ok) { throw 'OpenMimic 이 3분 안에 켜지지 않았습니다' }
+            if ($r.Content -match 'class=warnbar') { throw '캘리브레이션 폴더가 압축을 푼 폴더 안이 아닙니다' }
+            foreach ($u in '/', '/setup/wizard', '/projects', '/collect', '/train', '/models', '/hub', '/rollout', '/control', '/manifest.webmanifest') {
+              $r = Invoke-WebRequest -NoProxy -TimeoutSec 60 "http://127.0.0.1:8080$u"; "$($r.StatusCode) $u $($r.RawContentLength)"
+            }
+            $exe = (Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object CommandLine -match 'main\.py').ExecutablePath | Select-Object -First 1
+            if ($exe -ne (Join-Path $app 'python\python.exe')) { throw "다른 파이썬으로 켜졌습니다: $exe" }
+            powershell -NoProfile -ExecutionPolicy Bypass -File "$app\openmimic.ps1" stop
+          } finally {
+            Get-Content app.log, app.err -Encoding utf8 -ErrorAction SilentlyContinue | Select-Object -Last 40
+            $PSNativeCommandUseErrorActionPreference = $false      # 이미 꺼졌으면 taskkill 이 실패로 끝납니다
+            taskkill /F /T /PID $p.Id 2>$null | Out-Null
+            $PSNativeCommandUseErrorActionPreference = $true
+          }
+          & "$app\python\python.exe" -c "import torch, lerobot; print('torch', torch.__version__, torch.__file__)"
+          & "$app\python\Scripts\hf.cmd" version
+
+      - name: 푼 폴더의 파이썬으로 자동 시험
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          Copy-Item -Recurse tests, pytest.ini, tools_jscheck.py $env:APP
+          $deps = Join-Path $env:RUNNER_TEMP 'testdeps'
+          & "$env:APP\python\python.exe" -m pip install -q --target $deps 'pytest>=8.1,<9' pytest-timeout httpx
+          $env:PYTHONPATH = $deps
+          Set-Location $env:APP
+          & .\python\python.exe -m pytest -q -ra -m 'not network' --ignore=tests/test_get_scripts.py
+
+      - uses: actions/upload-artifact@v4
+        if: env.VERSION == ''
+        with:
+          name: ${{ env.ZIP }}
+          path: ${{ env.ZIP }}
+          compression-level: 0
+          retention-days: 5
+
+      - name: Hugging Face 에 올리기
+        if: env.VERSION != ''
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $hash = (Get-FileHash -Algorithm SHA256 $env:ZIP).Hash.ToLower()
+          [IO.File]::WriteAllText("$PWD\$env:ZIP.sha256", "$hash  $env:ZIP`n")
+          python -m pip install --quiet 'huggingface_hub>=1.0,<2.0'
+          @'
+          import os, time
+          from huggingface_hub import CommitOperationAdd, HfApi
+          api, repo, z = HfApi(token=os.environ["HF_TOKEN"]), os.environ["HF_REPO"], os.environ["ZIP"]
+          api.create_repo(repo, exist_ok=True)
+          for n in range(5):                      # 세 판이 동시에 올리면 커밋이 겹칠 수 있어 다시 시도합니다
+              try:
+                  print(api.create_commit(repo, [CommitOperationAdd("release/" + f, f) for f in (z, z + ".sha256")], commit_message=z))
+                  break
+              except Exception as e:
+                  if n == 4:
+                      raise
+                  print("다시 시도:", e)
+                  time.sleep(20 * (n + 1))
+          '@ | Set-Content -Encoding utf8 "$env:RUNNER_TEMP\to_hf.py"
+          python "$env:RUNNER_TEMP\to_hf.py"
+
+  publish:
+    needs: bundle
+    if: inputs.version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write        # GitHub Release 만들기
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q "huggingface_hub>=1.0,<2.0"
+      - name: latest.json · 이전 버전 정리 · 내려받기 확인
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python - <<'PY'
+          import json, os, time, urllib.request
+          from huggingface_hub import CommitOperationAdd, CommitOperationDelete, HfApi, hf_hub_download
+          token, repo, v = os.environ["HF_TOKEN"], os.environ["HF_REPO"], os.environ["VERSION"]
+          api = HfApi(token=token)
+          base = f"https://huggingface.co/{repo}/resolve/main/"
+          kinds = [("cpu", "", "일반 PC · Intel NPU/GPU 추론"), ("intel-gpu", "-intel-gpu", "Intel GPU 학습까지"), ("nvidia", "-nvidia", "NVIDIA GPU")]
+          names = {k: f"release/openmimic-{v}-win64{s}.zip" for k, s, _ in kinds}
+          size = {p.path: p.size for p in api.get_paths_info(repo, list(names.values()))}
+          files = []
+          for k, _, label in kinds:
+              n = names[k]
+              sha = open(hf_hub_download(repo, n + ".sha256", token=token)).read().split()[0]
+              files.append({"variant": k, "label": label, "file": n, "size": size[n], "sha256": sha, "url": base + n + "?download=true"})
+          latest = {"name": "openmimic", "version": v, "files": files, "commit": os.environ["GITHUB_SHA"],
+                    "uploaded": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())}
+          links = "\n".join(f"- [{f['label']} ({f['size'] / 1e9:.1f} GB)]({f['url']})" for f in files)
+          how = "압축을 모두 푼 뒤 폴더 안의 `OpenMimic.bat` 을 더블클릭하면 켜집니다. 설치 과정과 인터넷이 필요 없습니다."
+          card = f"---\nlicense: other\ntags: [robotics, lerobot]\n---\n# OpenMimic for Windows {v}\n\n{how}\n\n{links}\n\n소스: https://github.com/{os.environ['GITHUB_REPOSITORY']} — OpenMimic 은 MIT, 함께 든 패키지는 각자의 라이선스를 따릅니다.\n"
+          ops = [CommitOperationAdd("release/latest.json", (json.dumps(latest, indent=2, ensure_ascii=False) + "\n").encode()),
+                 CommitOperationAdd("README.md", card.encode())]
+          ops += [CommitOperationDelete(f) for f in api.list_repo_files(repo)
+                  if f.startswith("release/openmimic-") and not f.startswith(f"release/openmimic-{v}-")]
+          print(api.create_commit(repo, ops, commit_message=f"openmimic {v}: latest.json"))
+          for f in files:                         # 로그인하지 않은 사용자가 실제로 받을 수 있는지
+              with urllib.request.urlopen(urllib.request.Request(f["url"], method="HEAD"), timeout=60) as r:
+                  got = int(r.headers.get("Content-Length") or 0)
+              print(f["file"], got)
+              assert got == f["size"], f["file"]
+          sums = "\n".join(f"{f['sha256']}  {f['file'].split('/')[-1]}" for f in files)
+          open("notes.md", "w").write(f"**Windows 내려받기 (Hugging Face)**\n{links}\n\n{how}\n\n```\n{sums}\n```\n")
+          PY
+      - name: GitHub Release (내려받기 링크)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          if gh release view "v$VERSION" --repo "$REPO" >/dev/null 2>&1; then
+            gh release edit "v$VERSION" --repo "$REPO" --notes-file notes.md
+          else
+            gh release create "v$VERSION" --repo "$REPO" --target "$GITHUB_SHA" --title "OpenMimic $VERSION" --notes-file notes.md
+          fi

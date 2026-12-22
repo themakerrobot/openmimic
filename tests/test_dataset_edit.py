@@ -43,8 +43,7 @@ def _wait_job(M, jid, timeout=300):
 @pytest.fixture
 def two(main_mod):
     M = main_mod
-    if shutil.which("lerobot-edit-dataset") is None:
-        pytest.skip("lerobot-edit-dataset 없음")
+    pytest.importorskip("lerobot.scripts.lerobot_edit_dataset")
     names = ["ed_a", "ed_b", "ed_c30"]
     for n in names + ["ed_a_old", "ed_m"]:
         if (M.DATA_ROOT / n).exists():

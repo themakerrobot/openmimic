@@ -311,6 +311,9 @@ def link_dir(link, target_name: str) -> None:
 # lerobot 학습 실행 명령 (python 다음 인자). Windows 는 checkpoints/last 심볼릭 링크를 만들 권한이 없어
 # 첫 체크포인트 저장 직후 학습이 죽으므로 openmimic_train.py 로 감싸 링크 만들기만 바꿉니다. Linux 는 지금까지와 같음.
 LEROBOT_TRAIN = [str(HERE / "openmimic_train.py")] if IS_WIN else ["-m", "lerobot.scripts.lerobot_train"]
+# 데이터셋 편집 명령. lerobot-edit-dataset 실행 파일은 설치한 폴더 경로가 박혀 있어 폴더를 옮기면(압축을 풀어 쓰는 Windows 판) 안 뜨므로
+# 모듈로 부릅니다
+LEROBOT_EDIT = [sys.executable, "-m", "lerobot.scripts.lerobot_edit_dataset"]
 
 
 def job_alive(pid) -> bool:

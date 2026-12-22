@@ -2950,6 +2950,7 @@ NAV_GROUPS = [
 
 # ----------------------------- 업데이트 알림 ---------------------------------
 # 시작 1분 뒤와 그 뒤 6시간마다 git fetch 로 원격 브랜치에 새 커밋이 있는지만 봅니다 (받거나 바꾸지 않음).
+# 압축을 풀어 쓰는 Windows 판(openmimic_bundle.json 이 있음)은 git 대신 그 파일에 적힌 latest.json 의 버전과 비교합니다.
 # 인터넷이 없거나 git 설치가 아니면 조용히 넘어갑니다. 끄기: OPENMIMIC_UPDATE_CHECK=0
 UPDATE = {"behind": 0, "branch": "", "checked": 0.0, "error": ""}
 UPDATE_EVERY_S = 6 * 3600
@@ -2964,9 +2965,28 @@ def _git(*args, timeout=30):
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))   # Windows 백그라운드 실행에서 콘솔 창이 뜨지 않게
 
 
+def _ver(s):
+    return tuple(int(x) for x in re.findall(r"\d+", str(s))[:3])
+
+
+def check_bundle_update(info):
+    """압축을 풀어 쓰는 판: latest.json 의 버전이 이 판보다 새것이면 behind=1. 시험 빌드(version 없음)는 확인하지 않습니다."""
+    import urllib.request
+    if not info.get("version") or not str(info.get("latest", "")).startswith("https://"):
+        UPDATE.update(behind=0, branch="", error="버전 정보 없음", checked=time.time())
+        return UPDATE
+    with urllib.request.urlopen(info["latest"], timeout=30) as r:
+        new = str(json.loads(r.read(1 << 20))["version"])
+    UPDATE.update(behind=int(_ver(new) > _ver(info["version"])), branch=new, error="", checked=time.time())
+    return UPDATE
+
+
 def check_update():
     """원격 추적 브랜치(@{u})를 fetch 하고 HEAD 보다 앞선 커밋 수를 UPDATE 에 적습니다."""
     try:
+        bundle = UPDATE_DIR / "openmimic_bundle.json"
+        if bundle.is_file():
+            return check_bundle_update(json.loads(bundle.read_text(encoding="utf-8")))
         up = _git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
         if up.returncode or "/" not in up.stdout.strip():
             UPDATE.update(behind=0, branch="", error="원격 추적 브랜치 없음", checked=time.time())
@@ -2979,7 +2999,7 @@ def check_update():
         n = _git("rev-list", "--count", "HEAD..@{u}")
         UPDATE.update(behind=int(n.stdout.strip() or 0) if not n.returncode else 0, branch=branch, error="",
                       checked=time.time())
-    except (OSError, ValueError, subprocess.SubprocessError) as e:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as e:
         UPDATE.update(error=str(e)[:200], checked=time.time())
     return UPDATE
 
