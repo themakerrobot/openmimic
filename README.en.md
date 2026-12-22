@@ -31,10 +31,13 @@ Start OpenMimic on the PC the arms are plugged into, then open it from a laptop 
 
 ## Four steps, one screen
 
-| ① Setup | ② Collect | ③ Train | ④ Run |
-|:---:|:---:|:---:|:---:|
-| ![](docs/img/wizard_diag.png) | ![](docs/img/collect_run.png) | ![](docs/img/training.png) | ![](docs/img/rollout_live.png) |
-| Move the arm by hand — ports and calibration are done | Demonstrate with the leader arm, record with one key | ACT · ACT2 · Diffusion · SmolVLA | Autonomous run with cameras · 3D in view |
+| ① Setup | ② Collect |
+|:---:|:---:|
+| <img src="docs/img/readme_setup_en.png" width="420"> | <img src="docs/img/readme_collect_en.png" width="420"> |
+| Move the arm by hand to find ports and calibrate | Demonstrate with the leader arm, record with one key |
+| **③ Train** | **④ Run** |
+| <img src="docs/img/readme_train_en.png" width="420"> | <img src="docs/img/readme_run_en.png" width="420"> |
+| ACT · ACT2 · Diffusion · SmolVLA, with a time estimate up front | Autonomous run with cameras and 3D in view, success rate logged |
 
 ## What makes it different
 
@@ -51,7 +54,7 @@ Start OpenMimic on the PC the arms are plugged into, then open it from a laptop 
 | | |
 |---|---|
 | Arms | **SO-ARM101** (Feetech STS3215) · **ROBOTIS OMX** (Dynamixel) — single / bimanual |
-| OS | **Ubuntu** 22.04 · 24.04 · 26.04 · **Windows** 10 · 11 (native) |
+| OS | **Windows** 10 · 11 (native) · **Ubuntu** 22.04 · 24.04 · 26.04 |
 | Training | On-device: Intel integrated GPU (XPU) · NVIDIA GPU · Jetson Thor · Optional: HF Jobs cloud GPU (by the hour) |
 | Rollout (on-device) | Intel Core Ultra **NPU** / GPU / CPU (OpenVINO FP16 · INT8) · NVIDIA GPU · Jetson Thor |
 | Policies | ACT · ACT2 · Diffusion · SmolVLA — [comparison](docs/POLICIES.md) (Korean) |
@@ -60,13 +63,6 @@ Start OpenMimic on the PC the arms are plugged into, then open it from a laptop 
 > all the way from setup → collect → train → OpenVINO FP16 / INT8 conversion → **NPU rollout**.
 
 ## Get started
-
-**Ubuntu** (terminal)
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/themakerrobot/openmimic/main/get.sh | bash   # install — log out and back in once when it finishes
-openmimic start                                                                            # start — prints the address to open
-```
 
 **Windows — unzip and run** (nothing to install)
 
@@ -87,6 +83,13 @@ irm https://raw.githubusercontent.com/themakerrobot/openmimic/main/get.ps1 | iex
 ```
 
 When the one-line install finishes, double-click **OpenMimic** on the desktop to start it.
+
+**Ubuntu** (terminal)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/themakerrobot/openmimic/main/get.sh | bash   # install — log out and back in once when it finishes
+openmimic start                                                                            # start — prints the address to open
+```
 
 Open **`http://<PC IP>:8080`** in a browser and the setup wizard guides you through the rest.
 Manual install and install options are in [Install · operation](docs/INSTALL.md) (Korean).

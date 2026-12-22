@@ -384,7 +384,7 @@
 "단일 회전 엔코더로는 표현할 수 없습니다. 해당 관절을 기계적 한계 안에서만 움직이세요": "This cannot be represented with a single-turn encoder. Move that joint only within its mechanical limits",
 "닫기": "Close",
 "대": "cam(s)",
-"대 등록": "registered",
+"대 등록": " registered",
 "대개 USB 대역폭이 모자라거나 두 항목이 같은 장치를 가리킨 것입니다": "Usually USB bandwidth is short or two entries point to the same device",
 "대기": "Ready",
 "대기 — 녹화 시작을 누르세요": "Waiting — press Start recording",

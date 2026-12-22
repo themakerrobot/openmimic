@@ -31,10 +31,13 @@ HuggingFace [lerobot](https://github.com/huggingface/lerobot) 위에서 돌아�
 
 ## 네 단계, 한 화면
 
-| ① 셋업 | ② 수집 | ③ 학습 | ④ 실행 |
-|:---:|:---:|:---:|:---:|
-| ![](docs/img/wizard_diag.png) | ![](docs/img/collect_run.png) | ![](docs/img/training.png) | ![](docs/img/rollout_live.png) |
-| 팔을 손으로 움직이면 포트·캘리브레이션이 끝 | 리더 팔로 시연, 키 하나로 녹화 | ACT · ACT2 · Diffusion · SmolVLA | 카메라 · 3D 를 보며 자율 구동 |
+| ① 셋업 | ② 수집 |
+|:---:|:---:|
+| <img src="docs/img/readme_setup.png" width="420"> | <img src="docs/img/readme_collect.png" width="420"> |
+| 팔을 손으로 움직이면 포트 · 캘리브레이션이 끝 | 리더 팔로 시연, 키 하나로 녹화 |
+| **③ 학습** | **④ 실행** |
+| <img src="docs/img/readme_train.png" width="420"> | <img src="docs/img/readme_run.png" width="420"> |
+| ACT · ACT2 · Diffusion · SmolVLA, 학습 시간 예상 | 카메라 · 3D 를 보며 자율 구동, 성공률 기록 |
 
 ## 무엇이 다른가
 
@@ -51,7 +54,7 @@ HuggingFace [lerobot](https://github.com/huggingface/lerobot) 위에서 돌아�
 | | |
 |---|---|
 | 로봇팔 | **SO-ARM101** (Feetech STS3215) · **ROBOTIS OMX** (Dynamixel) — 한팔 / 양팔 |
-| OS | **Ubuntu** 22.04 · 24.04 · 26.04 · **Windows** 10 · 11 (네이티브) |
+| OS | **Windows** 10 · 11 (네이티브) · **Ubuntu** 22.04 · 24.04 · 26.04 |
 | 학습 | 온디바이스: Intel 내장 GPU(XPU) · NVIDIA GPU · Jetson Thor · 선택: HF Jobs 클라우드 GPU(시간 단위) |
 | 실행 (온디바이스) | Intel Core Ultra **NPU** / GPU / CPU (OpenVINO FP16 · INT8) · NVIDIA GPU · Jetson Thor |
 | 정책 | ACT · ACT2 · Diffusion · SmolVLA — [비교](docs/POLICIES.md) |
@@ -60,13 +63,6 @@ HuggingFace [lerobot](https://github.com/huggingface/lerobot) 위에서 돌아�
 > 셋업 → 수집 → 학습 → OpenVINO FP16 / INT8 변환 → **NPU 실행**까지 한 번에 돌렸습니다.
 
 ## 시작하기
-
-**Ubuntu** (터미널)
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/themakerrobot/openmimic/main/get.sh | bash   # 설치 — 끝나면 한 번 로그아웃 후 다시 로그인
-openmimic start                                                                            # 켜기 — 접속 주소가 나옵니다
-```
 
 **Windows — 압축만 풀어 쓰기** (설치 과정 없음)
 
@@ -87,6 +83,13 @@ irm https://raw.githubusercontent.com/themakerrobot/openmimic/main/get.ps1 | iex
 ```
 
 한 줄 설치가 끝나면 바탕화면의 **OpenMimic** 을 더블클릭해 켭니다.
+
+**Ubuntu** (터미널)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/themakerrobot/openmimic/main/get.sh | bash   # 설치 — 끝나면 한 번 로그아웃 후 다시 로그인
+openmimic start                                                                            # 켜기 — 접속 주소가 나옵니다
+```
 
 브라우저로 **`http://<PC IP>:8080`** 에 들어가면 셋업 마법사가 나머지를 안내합니다.
 직접 받아 설치하는 방법과 설치 선택지는 [설치 · 운영](docs/INSTALL.md) 에 있습니다.
