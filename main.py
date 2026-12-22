@@ -989,24 +989,33 @@ def icon_png(size):
     try:
         import io
         from PIL import Image, ImageDraw
-        S = size
+        S = size * 4                      # 크게 그려 줄이면 가장자리가 매끈합니다
         img = Image.new("RGB", (S, S), (14, 74, 84))
         d = ImageDraw.Draw(img)
         pad = int(S * 0.11)
         rad = int(S * 0.22)
         d.rounded_rectangle([pad, pad, S - pad, S - pad], radius=rad,
                             fill=(15, 82, 93), outline=(58, 131, 144), width=max(2, S // 36))
-        lw = max(3, S // 12)
-        pts = [(S * 0.40, S * 0.72), (S * 0.40, S * 0.50), (S * 0.63, S * 0.40)]
-        d.line(pts, fill=(255, 200, 20), width=lw, joint="curve")
-        for x, y in pts:
-            r = lw * 0.6
-            d.ellipse([x - r, y - r, x + r, y + r], fill=(255, 200, 20))
-        gx, gy, gr = S * 0.63, S * 0.40, S * 0.085
-        d.ellipse([gx - gr, gy - gr, gx + gr, gy + gr],
-                  outline=(255, 255, 255), width=max(2, S // 40))
+        # 상단바·탭 아이콘(BRAND_ARM)과 같은 그림 — 24 칸 좌표를 테두리 안쪽(S 의 20~80%)에 맞춥니다
+        Y, k = (255, 200, 20), S * 0.60 / 24
+
+        def P2(x, y):
+            return (S * 0.20 + x * k, S * 0.20 + y * k)
+
+        def stroke(*pts):
+            pts = [P2(*p) for p in pts]
+            d.line(pts, fill=Y, width=lw, joint="curve")
+            for x, y in pts:
+                d.ellipse([x - lw / 2, y - lw / 2, x + lw / 2, y + lw / 2], fill=Y)
+        lw = max(2, round(2.4 * k))
+        stroke((3, 21.5), (12, 21.5))
+        stroke((7.5, 21.5), (7.5, 9.5), (15.5, 6))
+        stroke((19.5, 1.8), (15.5, 6), (21.5, 8.2))
+        x, y = P2(7.5, 9.5)
+        r = 2.6 * k
+        d.ellipse([x - r, y - r, x + r, y + r], fill=(15, 82, 93), outline=Y, width=max(1, round(1.8 * k)))
         buf = io.BytesIO()
-        img.save(buf, "PNG")
+        img.resize((size, size), Image.LANCZOS).save(buf, "PNG")
         data = buf.getvalue()
     except Exception:
         data = _solid_png(size, (14, 74, 84))
@@ -2996,6 +3005,12 @@ def update_chip():
             f'<span class="badge b-warn">업데이트 있음</span></a>')
 
 
+# 로봇팔 표시 (받침 · 관절 · 집게). 상단바에서는 흰색 — 노랑은 '팔이 움직임' 뜻으로만 씁니다. 앱 아이콘(icon_png)과 같은 그림
+BRAND_ARM = ('<svg width=26 height=26 viewBox="0 0 24 24" fill=none stroke=currentColor stroke-width=2.4 '
+             'stroke-linecap=round stroke-linejoin=round aria-hidden=true>'
+             '<path d="M3 21.5h9M7.5 21.5v-9.4M9.9 8.5L15.5 6M19.5 1.8L15.5 6l6 2.2"/><circle cx=7.5 cy=9.5 r=2.6 /></svg>')
+
+
 def nav_html(active=""):
     """상단바: 브랜드 · 큰 탭 4개 | 열린 프로젝트 칩 · (문제일 때만) 포트 미설정 · (실행 중일 때만) 작업 표시 · ☰ 메뉴.
     프로젝트 목록은 칩, 작업 목록·한/영·전체화면은 ☰ 메뉴, 허브는 데이터 › 허브 하위 탭에 있습니다."""
@@ -3036,7 +3051,7 @@ def nav_html(active=""):
     menu = (f'<details class="navmore appmenu"{" data-on=1" if active in ("pj", "jb") else ""}>'
             f'<summary aria-label="더 보기 메뉴">☰</summary><div class=navmenu>{"".join(items)}</div></details>')
     live = ' armlive' if any(j["kind"] in ARM_JOB_KINDS for j in running) else ""     # 팔이 움직이는 중 — 노란 띠
-    return (f'<div class="appbar{live}"><div class=brand><a href="/">OpenMimic</a></div>'
+    return (f'<div class="appbar{live}"><div class=brand><a href="/">{BRAND_ARM}OpenMimic</a></div>'
             f'<div class=nav>{tabs}</div><div class=statuscluster>{right}</div>{menu}</div>' + sub
             + (f'<div class=warnbar>{esc(calib_root_warning())}</div>' if calib_root_warning() else ''))
 
