@@ -21,6 +21,11 @@ function cssv(n){ return getComputedStyle(document.documentElement).getPropertyV
 function toggleTheme(){ var r=document.documentElement; r.dataset.theme=r.dataset.theme==='dark'?'light':'dark';
   try{ localStorage.setItem('theme',r.dataset.theme); }catch(e){}
   window.dispatchEvent(new Event('themechange')); }
+/* 상단바 E-STOP — 수집·추론·재생이 도는 동안 어느 탭에서나 (제어 탭은 자기 연결로 따로 보냄) */
+async function armEstop(jid){ var m='';
+  try{ var r=await fetch('/api/estop/'+encodeURIComponent(jid),{method:'POST'}); if(!r.ok) m=(await r.json()).error||('HTTP '+r.status); }
+  catch(e){ m='서버에 닿지 못했습니다 — 팔 전원을 내리세요'; }
+  if(m) alert(m); }
 </script>
 <style>
 /* 밝은 화면도 순백을 쓰지 않습니다 — 카드 휘도 약 78%, 바탕 약 64% (오래 봐도 눈부시지 않게).
@@ -154,6 +159,7 @@ button.danger{color:var(--bad)}
 button.danger:hover{border-color:var(--bad);background:var(--bad-bg)}
 button.estop{background:var(--bad-fill);border-color:var(--bad-fill);color:#fff;font-weight:700}
 button.estop:hover{background:color-mix(in srgb,var(--bad-fill) 82%,#000)}
+.barstop{padding:5px 16px;font-size:15px;flex:0 0 auto}
 button.big{font-size:16.5px;padding:13px 24px}
 button:disabled,button:disabled:hover{background:var(--surface2);border-color:var(--line);color:var(--dim);cursor:not-allowed}
 .rowmenu{position:relative;display:inline-block}       /* 목록 줄의 부가 동작(다운로드·삭제 등)은 ⋯ 메뉴로 */

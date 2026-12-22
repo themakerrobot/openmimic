@@ -26,6 +26,7 @@ import time
 from collections import deque
 from pathlib import Path
 
+import openmimic_motors as M
 import openmimic_platform as P
 
 PREVIEW_FPS = 10
@@ -76,6 +77,8 @@ class Monitor:
         self.extra = None                      # OVEngine 같은 곳에서 추가 통계 (callable)
         self.guard = None                      # openmimic_health.HealthGuard — 연결 뒤 생성
         self.robot = None                      # 연결한 팔 — 시작 도중 실패하면 토크를 풀려고 잡아 둡니다
+        self.lock = threading.RLock()          # 팔 통신은 이 잠금 안에서만 — E-STOP 스레드가 토크를 풀 때 패킷이 섞이지 않게
+        self.estopped = self.estop_done = False
         self.shutdown_event = None             # lerobot 의 종료 이벤트 (build_rollout_context 에서 받음)
         self.on = True
         self.thread = threading.Thread(target=self._loop, daemon=True)
@@ -85,6 +88,15 @@ class Monitor:
     def wrap_robot(self, robot):
         mon = self
         g, s, c = robot.get_observation, robot.send_action, robot.connect
+
+        def locked(fn):
+            """팔 통신을 잠금 안에서. E-STOP 뒤에는 부르지 않고 _Estop — lerobot 루프가 여기서 끝납니다."""
+            def call(*a, **k):
+                with mon.lock:
+                    if mon.estopped:
+                        raise _Estop()
+                    return fn(*a, **k)
+            return call
 
         def get_observation(*a, **k):
             o = g(*a, **k)
@@ -118,6 +130,8 @@ class Monitor:
                 _prepare_bus(arm)
                 _goal_before_torque(arm.bus)
             r = c(*a, **k)
+            for arm in ([robot.left_arm, robot.right_arm] if hasattr(robot, "left_arm") else [robot]):
+                M.retry_reads(arm.bus)
             try:
                 import openmimic_health
                 buses = ([("left", robot.left_arm.bus), ("right", robot.right_arm.bus)]
@@ -131,7 +145,7 @@ class Monitor:
             mon.set(phase="running", run_t0=time.time())
             return r
 
-        robot.get_observation, robot.send_action, robot.connect = get_observation, send_action, connect
+        robot.get_observation, robot.send_action, robot.connect = locked(get_observation), locked(send_action), locked(connect)
         return robot
 
     def install(self):
@@ -174,6 +188,11 @@ class Monitor:
         td = RolloutStrategy._teardown_hardware
 
         def _teardown_hardware(strategy, hw, *a, **k):
+            if mon.estopped:                # 복귀·lerobot disconnect 가 토크를 푸는 통신과 겹치지 않게 엔진만 멈춥니다
+                mon.estop()
+                if strategy._engine is not None:
+                    strategy._engine.stop()
+                return None
             mon.set(phase="returning")
             try:
                 return td(strategy, hw, *a, **k)
@@ -182,6 +201,30 @@ class Monitor:
                 _release(getattr(hw.robot_wrapper, "inner", None))
 
         RolloutStrategy._teardown_hardware = _teardown_hardware
+
+    def estop(self):
+        """복귀 없이 토크 해제 (한 번만). 감시 스레드와 끝나는 쪽(main)이 모두 부릅니다 —
+        main 이 먼저 끝나 프로세스가 사라지면 감시 스레드가 풀던 중에 끊겨 토크가 남기 때문입니다."""
+        with self.lock:
+            if self.estop_done:
+                return
+            self.estop_done = True
+            say("[openmimic] E-STOP — 복귀 없이 토크를 풉니다")
+            failed = _release(self.robot)
+            self.set(estop=True, estop_err="토크를 풀지 못했습니다 — 팔을 받치고 전원을 내리세요" if failed else "")
+
+    def watch_estop(self):
+        """<run_dir>/cmd 의 estop 을 따로 봅니다 — 추론 계산(수 초까지)이나 저장으로 제어 루프가 멈춰 있어도 바로 토크를 풀려고."""
+        def loop():
+            while self.on:
+                if _cmd_estop(self.rd):
+                    self.estopped = True
+                    if self.shutdown_event is not None:
+                        self.shutdown_event.set()
+                    self.estop()
+                    return
+                time.sleep(0.03)
+        threading.Thread(target=loop, daemon=True).start()
 
     # --- 상태 ---
     def set(self, **kw):
@@ -297,6 +340,7 @@ def main(argv=None):
         _answer_calibration_prompt()
         if mon:
             mon.install()
+            mon.watch_estop()
         sys.argv = ["lerobot-rollout"] + rest
         from lerobot.scripts.lerobot_rollout import main as lr_main
         lr_main()
@@ -304,12 +348,18 @@ def main(argv=None):
         _ov_summary(ov_eng)
         if mon:
             # SystemExit(0) / KeyboardInterrupt 는 정상 종료로 봅니다
+            if mon.estopped:                # 여기의 예외는 루프를 끊으려고 낸 것
+                mon.estop()
+                mon.stop("done", "E-STOP")
+                return 0
             normal = isinstance(e, KeyboardInterrupt) or (isinstance(e, SystemExit) and not e.code)
             mon.stop("done" if normal else "error", "" if normal else f"{type(e).__name__}: {e}"[:300])
         raise
     _ov_summary(ov_eng)
     if mon:
-        mon.stop("done")
+        if mon.estopped:
+            mon.estop()
+        mon.stop("done", "E-STOP" if mon.estopped else "")
     return 0
 
 
@@ -473,19 +523,23 @@ def _goal_before_torque(bus):
 
 
 def _release(robot):
-    """열려 있는 모터 버스마다 토크 해제 + 포트 닫기, 카메라 닫기. 실패해도 예외를 내지 않습니다.
+    """열려 있는 모터 버스마다 토크 해제 + 포트 닫기, 카메라 닫기. 실패해도 예외를 내지 않습니다. 반환: 풀지 못한 팔이 있는지.
     robot.disconnect() 에 맡기지 않습니다 — 양팔은 is_connected 가 '두 팔 모두 연결' 이라, 한쪽 연결이 실패하면
     이미 configure(토크 ON)까지 끝난 다른 팔을 그냥 두고, lerobot 의 disconnect 는 그 상태에서 예외를 냅니다.
     한팔도 카메라 하나가 안 열리면 is_connected 가 False 라 버스가 열린 채 남습니다."""
     if robot is None:
-        return
+        return False
     arms = [robot.left_arm, robot.right_arm] if hasattr(robot, "left_arm") else [robot]
     ok = True
     for arm in arms:
         bus = getattr(arm, "bus", None)
         try:
             if bus is not None and bus.is_connected:
-                bus.disconnect(getattr(arm.config, "disable_torque_on_disconnect", True))
+                # bus.disconnect 는 과부하 비트가 선 모터 하나에서 예외를 내고 멈춰, 뒤쪽 모터에 토크가 남습니다
+                failed = M.torque_off_all(bus) if getattr(arm.config, "disable_torque_on_disconnect", True) else []
+                M.close_port(bus)
+                if failed:
+                    raise RuntimeError("응답 없는 모터 " + ", ".join(failed))
                 say(f"[openmimic] {getattr(arm, 'id', '') or '팔'} 토크를 풀고 연결을 닫았습니다")
         except Exception as e:      # noqa: BLE001
             ok = False
@@ -498,6 +552,7 @@ def _release(robot):
                 pass
     if not ok:
         say("[openmimic] 일부 팔의 토크를 풀지 못했습니다")
+    return not ok
 
 
 def _answer_calibration_prompt():

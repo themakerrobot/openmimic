@@ -39,6 +39,7 @@
 | `openmimic_rollout.py` | 롤아웃 실행기 — lerobot-rollout 을 같은 프로세스에서 돌리며 실시간 상태(카메라·관절·추론 ms·Hz)를 `RUN_DIR/<jid>/` 에 씀. `--openmimic.engine=ov` 면 openmimic_ov 로 신경망 교체 |
 | `openmimic_hub.py` | Hugging Face Hub — 로그인 상태(whoami 캐시)·하드웨어 목록, 데이터셋 올리기/받기, 모델 받기, HF Jobs 클라우드 학습 래퍼 |
 | `tools_dsrepair.py` | 마무리 안 된(끊긴) 데이터셋 복구 — huggingface/leLab `dataset_repair.py`(Apache-2.0)를 옮겨 와 백업·CLI 추가 |
+| `tools_import.py` · `ImportOldData.bat` | Windows 압축판을 새 버전으로 옮길 때 예전 폴더의 데이터·설정을 복사 — 아래 [Windows 압축판](#windows-압축판) |
 | `openmimic_ov.py` | ACT·ACT2 → OpenVINO 변환·검증(`convert`), 장치 조회(`devices`), OpenVINO 추론으로 lerobot-rollout 실행(`rollout`). OpenMimic 은 이 파일을 별도 프로세스로 띄웁니다 |
 | `tools_jscheck.py` | 모든 페이지의 인라인 JS 를 `node --check` 로 파싱 검증 (`--en` 이면 영어 치환 후 검증) |
 | `openmimic_i18n_en.json` | 영어 화면 사전 — 한국어 조각 → 영어 (한/EN 버튼) |
@@ -289,8 +290,12 @@ Dynamixel 은 토크가 켜진 채로 EEPROM(`Homing_Offset` 등)에 쓰면 거�
 
 제어의 명령 적분기는 목표 도달 후 쓰기를 멈추는데, 서보가 명령을 놓치면(막힘·보호·유실) 영원히 어긋납니다.
 
-- 실측과 명령 차이가 `TRACK_WARN_DEG`(6°)를 넘은 상태가 `STUCK_HOLD_S`(1초) 계속되면 그 관절을 빨갛게 표시.
-  순간 오차로 판정하면 리더를 빠르게 움직일 때 서보가 한두 주기(20 Hz, 팔로우 최대 6°/주기) 늦는 정상 지연까지 걸려 양팔 모두 경고가 계속 떴습니다.
+- 실측이 **최근 `TRACK_LAG_S`(0.3초) 동안의 명령 범위**에서 `TRACK_WARN_DEG`(6°) 넘게 벗어난 상태(`ArmCtl.off_track`)가 `STUCK_HOLD_S`(1초) 계속되면 그 관절을 빨갛게 표시.
+  지금 명령과 바로 비교하면 서보가 늘 조금 늦으므로 (속도 × 지연)만큼 차이가 유지됩니다 — 리더를 1초 넘게 빨리 움직이면 정상인데도 경고가 떴습니다.
+- 팔 루프는 `ARM_HZ`(40), 화면 전송은 `CONTROL_HZ`(20). 속도 상한은 °/초이고 실제로 지난 시간만큼 적용합니다(두 주기까지) —
+  슬라이더 `SLIDER_DEG_S`(50), 팔로우를 켠 직후 `FOLLOW_DEG_S`(120), 모든 관절이 `FOLLOW_NEAR_DEG`(6°) 안으로 따라잡은 뒤 `FOLLOW_FAST_DEG_S`(240).
+  팔로우를 끄거나 토크를 끄거나 루프가 `TRACK_LAG_S` 넘게 끊기면 다시 느린 상한부터 시작합니다.
+- 통신이 느려 주기를 넘겨도 `ARM_IDLE_S`(2 ms)는 쉽니다 — 잠금을 곧바로 다시 잡으면 E-STOP 이 잠금을 못 얻고 밀립니다
 - 그리퍼는 물체를 쥐면 명령보다 덜 닫히는 게 정상이라, 과부하 보호로 토크가 빠졌을 때(`Torque_Enable=0`)만 경고
 - 도달 후에도 `GOAL_REFRESH_S`(1초)마다 같은 목표를 다시 씀
 - 1초마다 온도·`Torque_Enable`·부하(OMX 는 `Present_Current`)를 읽어 원인을 가립니다
@@ -340,6 +345,15 @@ EEPROM 값이 0 이면(읽지 못함·설정 없음) 그 항목은 판정하지 
 에뮬레이터에서 잰 비용: 실행 제어 주기 29.8 Hz (목표 30). 실제 팔에서의 지연·오탐 여부는 아직 실측 전입니다.
 
 ## 수집 worker
+
+**시작·저장 뒤 천천히 다가가기** (`SoftFollow`): `record_loop` 은 리더 값을 바로 보내므로, 자세가 벌어져 있으면 팔로워가 한 번에 튑니다. 대기에 들어갈 때마다(저장 중 리더를
+옮겼을 수 있음), 또는 명령이 `TRACK_LAG_S` 넘게 끊겼을 때 `FOLLOW_DEG_S` 로 다가가고, 따라잡은 뒤에는 lerobot 그대로 보냅니다. 녹화는 따라잡은 뒤에만 시작합니다.
+
+**E-STOP**(키 `e`): 명령 스레드가 `arm_lock` 을 잡고 바로 토크를 풉니다 — 영상 저장 중에도 듣도록 녹화 루프를 기다리지 않습니다. 그 뒤의 팔 통신은 `EStop` 예외로 끝나고
+진행 중이던 에피소드만 버립니다. 화면의 강제 종료도 E-STOP 을 먼저 보냅니다 — 답이 있으면 데이터셋 마무리를 1분까지 기다리고, 2초 안에 답이 없으면 끊습니다.
+
+**읽기 재시도** (`openmimic_motors.retry_reads`): lerobot 의 `get_observation`·`get_action` 은 `num_retry=0` 이라 USB 패킷 하나만 빠져도 수집·추론이 통째로 끝납니다. 연결 뒤 버스마다
+두 번 더 읽게 합니다. 제어 탭은 다음 주기에 다시 읽으므로 재시도 없이, `ERR_HOLD_S`(0.5초) 넘게 이어질 때만 오류를 띄웁니다.
 
 - **영상 인코더**(`RECORD_VCODEC` · `record_rgb_encoder()`): 새 데이터셋은 H.264(libx264 `veryfast`, crf 23, GOP 2). lerobot 기본 AV1
   (libsvtav1 preset 12, crf 30)과 같은 화질(PSNR 28.5 / 34.4 dB, 잡음 많은·부드러운 합성 화면)에서 640×480 30fps 카메라 1대당 CPU 0.20~0.23 코어
@@ -480,7 +494,7 @@ OpenMimic 쪽
   - `lerobot.rollout.context.make_robot_from_config` → 로봇 인스턴스의 `get_observation`(카메라 프레임·관절 실측·제어 주기),
     `send_action`(마지막 명령), `connect`(단계 표시)
   - `SyncInferenceEngine.get_action` → 틱별 시간. 최근 5 초 중앙값 = 보통 틱(큐에서 꺼내기), 최대 = 청크 계산
-  - `RolloutStrategy._teardown_hardware` → "시작 자세로 복귀 중" 단계, 끝나면(예외로 끝나도) 로봇이 아직 연결돼 있으면 `disconnect()`(토크 해제)
+  - `RolloutStrategy._teardown_hardware` → "시작 자세로 복귀 중" 단계(E-STOP 이면 복귀·`disconnect()` 없이 엔진만 정지), 끝나면(예외로 끝나도) 로봇이 아직 연결돼 있으면 `disconnect()`(토크 해제)
   - `lerobot.rollout.build_rollout_context` → `shutdown_event` 를 잡아 두고(서보 감시 정지용), 만드는 도중 예외(정책 입력 불일치 등)면
     이미 연결된 팔을 버스마다 해제 — lerobot 은 이 경우 teardown 을 부르지 않아 토크가 켜진 채 남습니다
 - 별도 스레드가 10 fps 로 `status.json`·`cam_*.jpg` 를 원자적으로 씁니다 (수집 worker 와 같은 규칙, 제어 루프에 인코딩 비용 없음).
@@ -503,7 +517,9 @@ OpenMimic 쪽
   `max_relative_target` 은 설정값 그대로 걸립니다
 - 순서: 현재 자세 기억 → 첫 프레임 자세까지 직선 보간으로 천천히(`MOVE_UNITS_PER_S` 40 단위/초, 1.5~6 초) → 프레임 재생 → 시작 자세로 천천히 → 토크 해제
 - **중지**(작업 '중지' = SIGINT): 재생을 끊고 시작 자세로 돌아간 뒤 해제. 복귀 중 한 번 더 중지면 곧바로 해제
-- **E-STOP**: `POST /api/replay/estop/<jid>` 가 `<run_dir>/cmd` 에 `estop` 을 쓰고, 실행기가 매 프레임 확인해 복귀 없이 곧바로 해제(신호는 '중지' 몫)
+- **E-STOP**: `POST /api/estop/<jid>`(수집·추론·재생 공용)가 `<run_dir>/cmd` 에 `estop` 을 쓰고, 재생은 매 프레임 확인해 복귀 없이 곧바로 해제(신호는 '중지' 몫).
+  추론은 `Monitor.watch_estop` 스레드가 따로 봅니다 — 추론 계산으로 제어 루프가 수 초 멈춰 있어도 듣도록. 팔 통신은 `Monitor.lock` 안에서만 하고,
+  E-STOP 뒤의 통신 호출은 `_Estop` 을 내 lerobot 루프를 끝냅니다. 포트가 닫혀 있어 lerobot 의 시작 자세 복귀는 건너뜁니다
 - 서보 이상(`HealthGuard`)은 `shutdown_event` 로 받아 복귀 없이 해제하고 오류로 끝냅니다
 - 토크를 푼 뒤에 `status.phase=done|error` 를 씁니다 — 화면이 끝을 보면 팔은 이미 힘이 빠진 상태
 - 시작 전 점검(`_replay_check` · `api_replay`): 에피소드 범위, `robot_type`(기종·한팔/양팔), `action` 차원, 팔로워 포트·캘리브레이션, 양팔 OMX 플러그인,
@@ -794,12 +810,16 @@ Intel NPU·GPU 드라이버는 설치하지 않고 점검·안내만 합니다. 
 
 - **올리기**: 저장소 secret `HF_TOKEN`(write)을 등록하고 Actions → `windows-bundle` → Run workflow 에 버전(`0.1.0`)을 넣습니다.
   Hugging Face `leeyunjai/openmimic` 의 `release/` 에 zip 과 `.sha256` 을 올리고, `latest.json` 을 바꾸고, 이전 버전 zip 을 지우고,
-  내려받기 링크를 적은 GitHub Release `v<버전>` 을 만듭니다. GitHub Release 는 파일 하나가 2 GiB 를 못 넘어 zip 을 직접 붙이지 않습니다.
+  내려받기 링크를 적은 GitHub Release `v<버전>` 을 만들고, 링크가 끊긴 예전 Release 를 지웁니다(태그는 남김). GitHub Release 는 파일 하나가 2 GiB 를 못 넘어 zip 을 직접 붙이지 않습니다.
 - **시험 빌드**: 버전을 비우고 실행하거나 workflow 파일을 고쳐 `main` 에 올리면 업로드 없이 zip 이 artifact 로 5일간 남습니다.
-- **검사**: 만든 zip 을 한글·공백이 든 폴더에 새로 풀어, 인터넷을 막고 `OpenMimic.bat` 으로 켜서 화면을 열고, 그 파이썬으로 `tests/` 를 돌립니다.
+- **검사**: 만든 zip 을 한글·공백이 든 폴더에 새로 풀어, 인터넷을 막고 `OpenMimic.bat` 으로 켜서 화면을 열고, `ImportOldData.bat` 으로 예전 폴더 흉내에서 가져와 보고, 그 파이썬으로 `tests/` 를 돌립니다.
 - **구조**: 레포 파일 + `python\`(NuGet CPython + 패키지) + `data\torch`(ResNet18) + `openmimic_bundle.json`. `activate.ps1`·`openmimic.ps1` 은
   폴더 안에 `python\python.exe` 가 있으면 conda 대신 그것을 씁니다. torch·lerobot 버전은 `install.ps1` 에서 읽습니다.
 - pip 이 만드는 `Scripts\*.exe` 에는 빌드한 PC 의 경로가 박혀 있어 빼고 넣습니다 — 앱에서 도구를 부를 때는 `sys.executable -m …` 로 부르세요.
+- **예전 폴더에서 가져오기** (`tools_import.py`): 데이터셋·학습 결과는 폴더 단위, 작업 기록·HF 캐시는 파일 단위로 없는 것만 복사합니다. 설정·캘리브레이션은 예전 것으로 바꾸고 원래 파일은
+  `openmimic_before_import\` 에 둡니다 — 새 버전을 한 번 켜면 기본 `openmimic_config.json` 이 생겨 '있으면 건너뜀' 으로는 옮겨지지 않기 때문입니다. 마크·데이터셋 메모·시도 기록은 합칩니다.
+  `checkpoints\last` 정션은 절대 경로라 복사하지 않고 새 폴더 기준으로 다시 만듭니다. 새 버전 파일(`openmimic_bundle.json`·`openmimic_i18n_en.json`·`data\torch`)은 건드리지 않습니다.
+  실행 때 새로 생기는 파일의 종류를 늘리면 `openmimic_*.json` 이름을 쓰거나 이 도구에 추가하세요.
 - **업데이트 알림**: `openmimic_bundle.json` 이 있으면 git 대신 거기 적힌 `latest.json` 의 버전과 비교합니다 (`check_bundle_update`).
 
 ## 테스트
@@ -820,8 +840,9 @@ ruff check --select F,E9 --exclude vendor .      # 이름 오류·문법 오류
 
 | 파일 | 확인하는 것 |
 |---|---|
-| `test_motors.py` | 과부하 비트가 있어도 토크 끄기가 성공·모든 모터에 도달, 응답 없는 모터 보고, ID 스캔·포트 정리, `RawIO` |
-| `test_arm_safety.py` | 연결·롤아웃 준비의 'Goal → 토크 ON' 순서, 한 팔 실패 시 다른 팔 해제, 제어 탭 카메라 실패 시 팔 해제 |
+| `test_motors.py` | 과부하 비트가 있어도 토크 끄기가 성공·모든 모터에 도달, 응답 없는 모터 보고, ID 스캔·포트 정리, `RawIO`, 빠진 패킷 다시 읽기 |
+| `test_follow_loop.py` | 제어 탭 팔 루프 — 정상 지연은 경고하지 않고 막힌 관절은 경고, 팔로우 직후·따라잡은 뒤 속도 상한, 주기를 넘겨도 토크 끄기가 밀리지 않는지 |
+| `test_arm_safety.py` | 연결·롤아웃 준비의 'Goal → 토크 ON' 순서, 한 팔 실패 시 다른 팔 해제, 제어 탭 카메라 실패 시 팔 해제, 추론 계산 중·통신 중 E-STOP |
 | `test_calibration.py` | 엔코더 경계(4095→0)를 넘는 범위, 저장 대기 중 범위 고정, 저장 재시도 |
 | `test_lerobot_cli.py` | OpenMimic 이 만드는 lerobot-train·lerobot-rollout·재생 인자를 실제 lerobot 설정 파서(validate 포함)로 파싱 — 정책 변형별, 이어서 학습, SO·OMX × 한팔·양팔, 카메라 회전, 특수문자 태스크 설명 |
 | `test_api_guards.py` | 교차 출처 POST·외부 Host 거부, 삭제 범위, 압축 해제 경로 탈출, 잘린 tar, 카메라 이름 매핑·정책 적합성 |
@@ -829,10 +850,11 @@ ruff check --select F,E9 --exclude vendor .      # 이름 오류·문법 오류
 | `test_hub_and_policies.py` | Hub 올리기의 낡은 파일 정리, ACT2 DINOv2 대체 가중치 로드 |
 | `test_pages_js.py` | 모든 페이지 인라인 JS 문법 (한·영) |
 | `test_replay.py` | 에피소드 재생 — 첫 자세까지 천천히·프레임 순서·시작 자세 복귀, 중지·E-STOP·서보 이상 때 복귀 여부, 시작 전 거부 |
-| `test_record_worker.py` | 수집 worker 상태 기계 — 리셋 시간 자동 시작·멈춤(`p`), 0 이면 직접 시작 |
+| `test_record_worker.py` | 수집 worker 상태 기계 — 리셋 시간 자동 시작·멈춤(`p`), 0 이면 직접 시작, 리더 자세로 천천히 다가가기, 대기·녹화·저장 중 E-STOP |
 | `test_dataset_edit.py` | 태스크 설명 바꾸기(한 에피소드·백업·하드링크), 합치기(구성 다른 데이터셋 거부·결과 에피소드 수) — 실제 `lerobot-edit-dataset` |
 | `test_bench.py` | 메모리·시간 예상 — 참고값, 카메라 수·배치 어림, VRAM·RAM 경고, 이 기기 `.md`(예전 판)·`.json` 우선, `tools_policybench` 저장 형식, `/api/train/check` |
 | `test_update_check.py` | 업데이트 알림 — 원격에 새 커밋 2개면 2, 작업 폴더는 그대로, git 저장소가 아니면 조용히, `OPENMIMIC_UPDATE_CHECK=0` |
+| `test_import_old.py` | 예전 폴더에서 가져오기 — 덮어쓰지 않음, 설정 백업, `last` 링크, 끊긴 뒤 이어하기, 켜져 있거나 공간이 모자라면 거부 |
 | `test_web_templates.py` | `web/` 조각 — `main.py`·경로 모듈의 모든 `WEB.render` 호출의 인자 이름 = 파일의 자리, 안 쓰는 파일 없음, 자리 채우기 규칙 |
 | `test_routes_modules.py` | 경로 모듈 — 모든 `om.X` 가 main 에 있음, `from main import` 없음, 모듈마다 경로가 한 덩어리로 한 번씩 붙음 |
 | `test_get_scripts.py` | 한 줄 설치 — `get.sh`(Linux, root 아닐 때) · `get.ps1`(Windows, `iex`) 를 이 레포를 원격 삼아 설치 단계 없이: 받기·명령·바로 가기·다시 실행·고친 파일이 있으면 멈춤 |

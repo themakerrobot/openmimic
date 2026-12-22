@@ -49,8 +49,8 @@ async function refresh(){
   if(my<APPLIED) return; APPLIED=my;
   if(d.error){ $('phb').textContent=d.error; return; }
   const st=d.status||{}; ALIVE=d.alive;
-  $('phb').textContent=PH[st.phase]||st.phase||'시작 중';
-  $('phb').className='badge '+(st.phase==='running'?'b-run':st.phase==='error'?'b-bad':(!d.alive?'':'b-warn'));
+  $('phb').textContent=st.estop?'E-STOP — 토크를 풀었습니다':(PH[st.phase]||st.phase||'시작 중');
+  $('phb').className='badge '+(st.phase==='running'?'b-run':st.phase==='error'||st.estop?'b-bad':(!d.alive?'':'b-warn'));
   $('engb').textContent=d.engine+(st.device&&d.engine.indexOf(st.device)<0?' → '+st.device:'');
   $('el').textContent=st.elapsed?fmtT(st.elapsed):'';
   $('stopb').style.display=d.alive?'':'none'; $('stopnote').style.display=d.alive?'':'none';
@@ -85,7 +85,8 @@ async function refresh(){
   $('trun').textContent=run.ok+' 성공 / '+run.n+' 시도';
   $('tck').textContent=ck.n?(ck.ok+' / '+ck.n+' ('+ck.rate+'%)'):'기록 없음';
   $('tail').textContent=(st.err?'!! '+st.err+'\n\n':'')+(d.tail||'');
-  $('hint').style.display=d.hint?'':'none'; $('hint').textContent=d.hint?'원인 추정: '+d.hint:'';
+  const bad=st.estop_err||(d.hint?'원인 추정: '+d.hint:'');
+  $('hint').style.display=bad?'':'none'; $('hint').textContent=bad;
   // 원인 추정이 처음 뜰 때 한 번만 로그를 펼칩니다 (매번 열면 닫을 수가 없음 · 첫 details 는 상단바 ☰ 메뉴라 id 로 고름)
   if(d.hint && !window._logOpened){ window._logOpened=true; $('logbox').open=true; }
 }

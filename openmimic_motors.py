@@ -33,6 +33,17 @@ def write_nothrow(bus, motor, reg, value, tries=3):
     return False
 
 
+def retry_reads(bus, n=2):
+    """이 버스의 sync_read 가 실패하면 n 번 더 읽습니다. lerobot 의 get_observation·get_action 은 다시 시도하지 않아(num_retry=0)
+    USB 패킷 하나만 빠져도 예외가 나고 수집·실행이 통째로 끝납니다. 읽기라 다시 해도 안전하고, 케이블이 빠진 경우는 그대로 예외가 납니다."""
+    orig = bus.sync_read
+
+    def sync_read(data_name, motors=None, *, normalize=True, num_retry=0):
+        return orig(data_name, motors, normalize=normalize, num_retry=max(num_retry, n))
+
+    bus.sync_read = sync_read
+
+
 def release_port(bus):
     """앞 통신이 예외로 끊겨 남은 수신 버퍼·사용 중 표시를 지웁니다 (다음 쓰기가 'port is in use' 로 실패하지 않게)."""
     try:
@@ -40,6 +51,17 @@ def release_port(bus):
         bus.port_handler.is_using = False
     except Exception:
         pass
+
+
+def torque_off_all(bus):
+    """모든 모터 Torque_Enable=0 (+ Lock=0). 한 모터가 실패해도 끝까지 갑니다. 반환: 실패한 모터 목록."""
+    release_port(bus)
+    failed = []
+    for motor in bus.motors:
+        if not write_nothrow(bus, motor, "Torque_Enable", 0):
+            failed.append(motor)
+        write_nothrow(bus, motor, "Lock", 0, tries=1)     # Feetech 만 (Dynamixel 은 건너뜀)
+    return failed
 
 
 def close_port(bus):

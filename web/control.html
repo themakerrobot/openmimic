@@ -35,8 +35,8 @@ font-size:14px;text-align:center;line-height:1.9;padding:0 16px;overflow-wrap:an
     <div class=toolbar>
       <span id=cst class=badge>연결 중…</span>
       <button id=breconn class=primary onclick="reconnect()" style="display:none">다시 연결</button>
-      <button id=btrq class=arm onclick="toggleTorque()" disabled>토크 ON</button>
-      <button id=bflw class=arm onclick="toggleFollow()" disabled>리더 팔로우 ON</button>
+      <button id=btrq class=arm onclick="toggleTorque()" disabled>토크 켜기</button>
+      <button id=bflw class=arm onclick="toggleFollow()" disabled>리더 팔로우 켜기</button>
       <button class=estop onclick="estop()">E-STOP</button>
       <input type=color id=armcolor value="#ffffff" title="로봇 색상"
              style="width:42px;height:40px;padding:3px;cursor:pointer">
@@ -44,10 +44,10 @@ font-size:14px;text-align:center;line-height:1.9;padding:0 16px;overflow-wrap:an
     <div id=warnbox></div>
     @@arm_panels@@
     <p class=muted>실측값 옆에 <b>오차</b>가 빨갛게 뜨면 그 관절이 명령을 못 따라가는 것입니다
-    (막힘·과부하 보호). 서보 온도도 1초마다 확인합니다.<br>
-    토크 OFF: 손으로 움직이면 값·3D가 따라옵니다.<br>
-    토크 ON: 슬라이더가 목표 (스텝당 최대 @@MAX_STEP_DEG@@° 제한).<br>
-    리더 팔로우: 리더 암을 손으로 움직이면 팔로워가 실시간 미러링 (슬라이더 잠금).<br>
+    (막힘·과부하 보호). 빨리 움직일 때 조금 늦게 따라오는 것은 정상이라 표시하지 않습니다. 서보 온도도 1초마다 확인합니다.<br>
+    토크 꺼짐: 손으로 움직이면 값·3D가 따라옵니다.<br>
+    토크 켜짐: 슬라이더가 목표 (최고 속도 초당 @@SLIDER_DEG_S@@°).<br>
+    리더 팔로우: 리더 팔을 손으로 움직이면 팔로워가 따라 움직입니다 (슬라이더는 잠김).<br>
     이 탭에 들어오면 <b>자동으로 연결</b>합니다 — 따로 누를 버튼이 없습니다.
     떠나면 자동으로 토크 해제 + 연결 해제됩니다.<br>
     <b>한 번에 한 탭만</b> 팔을 잡을 수 있습니다. 다른 창에 제어 탭이 열려 있으면 그 창을 먼저 닫으세요.
@@ -144,10 +144,10 @@ function openWS(){
     }
     if(d.type==='state'){
       torque=d.torque; follow=!!d.follow;
-      btrq.textContent=torque?'토크 OFF':'토크 ON'; btrq.classList.toggle('arm',!torque);
+      btrq.textContent=torque?'토크 끄기':'토크 켜기'; btrq.classList.toggle('arm',!torque);
       document.querySelector('.appbar').classList.toggle('armlive',!!torque);   // 토크가 걸려 있는 동안 상단바 노란 띠
       btrq.disabled=follow;
-      bflw.textContent=follow?'리더 팔로우 OFF':'리더 팔로우 ON';
+      bflw.textContent=follow?'리더 팔로우 끄기':'리더 팔로우 켜기';
       bflw.classList.toggle('arm',!follow);
       let warn='';
       const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -177,7 +177,7 @@ function openWS(){
         if(follow&&a.follow===false&&!a.health_stop)
           warn+='<p class="badge b-bad" style="white-space:normal">'+tag+'리더 팔로우가 꺼져 있어 이 팔은 리더를 따라가지 않습니다 — 리더 팔로우를 껐다 다시 켜 보세요</p>';
         else if(torque&&a.torque===false)
-          warn+='<p class="badge b-bad" style="white-space:normal">'+tag+'토크가 켜지지 않아 이 팔은 슬라이더 명령을 받지 않습니다 — 토크 OFF 후 다시 ON 해 보세요</p>';
+          warn+='<p class="badge b-bad" style="white-space:normal">'+tag+'토크가 켜지지 않아 이 팔은 슬라이더 명령을 받지 않습니다 — 토크를 껐다 다시 켜 보세요</p>';
         JOINTS.forEach(j=>{
           if(valEls[side][j])valEls[side][j].textContent=((torque||follow)?(a.target[j]??0):(a.actual[j]??0)).toFixed(1);
           if(actEls[side][j]){
@@ -191,7 +191,7 @@ function openWS(){
           const s=sliders[side][j]; if(!s)return;
           const armTorque=a.torque!==undefined?a.torque:torque;
           s.disabled=follow||!armTorque;
-          s.title=(!armTorque&&!follow)?'토크 ON 을 먼저 누르세요':'';
+          s.title=(!armTorque&&!follow)?'토크 켜기를 먼저 누르세요':'';
           if(follow){
             if(a.target[j]!==undefined)s.value=a.target[j];
           }else{
@@ -201,8 +201,8 @@ function openWS(){
         });
         updateRobot(side,a.actual);
       });
-      if(!torque&&!follow) warn='<p class=muted style="margin:0 0 8px">토크가 꺼져 있습니다. 슬라이더로 움직이려면 <b>토크 ON</b>, '
-        +'리더를 따라 움직이려면 <b>리더 팔로우 ON</b>을 누르세요. 지금은 손으로 움직이면 값·3D 가 따라옵니다.</p>'+warn;
+      if(!torque&&!follow) warn='<p class=muted style="margin:0 0 8px">토크가 꺼져 있습니다. 슬라이더로 움직이려면 <b>토크 켜기</b>, '
+        +'리더를 따라 움직이려면 <b>리더 팔로우 켜기</b>을 누르세요. 지금은 손으로 움직이면 값·3D 가 따라옵니다.</p>'+warn;
       // 오류 문구를 그대로 보여 줍니다 (양팔이면 'right: …' 처럼 어느 팔인지 붙어 옵니다)
       if(d.err) warn='<p class="badge b-bad" style="white-space:normal">오류 — '+esc(d.err)+'</p>'+warn;
       document.getElementById('warnbox').innerHTML=warn;

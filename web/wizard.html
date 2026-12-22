@@ -139,10 +139,10 @@ function paintOver(){
 function paintAfter(){
   const all=W.slots.every(s=>{ const d=doneOf(s); return d.port&&d.calib&&d.verify; });
   $('after').innerHTML='<div class=card style="margin-top:16px">'
-    +(all?'<p class="badge b-ok" style="margin-top:0">모든 팔 준비 완료 — 제어 탭에서 연결해 보세요</p>':'')
+    +(all?'<p class="badge b-ok" style="margin-top:0">모든 팔 준비 완료</p>':'')
     +'<p style="margin-top:0"><b>카메라</b> — '+(W.cameras.length?W.cameras.length+'대 등록 ('+E(W.cameras.join(', '))+')':'아직 없음')
     +' · <a href="/setup#cameras">로봇 › 포트·카메라</a>에서 화면으로 확인하고 추가하세요.</p>'
-    +'<p style="margin-bottom:0"><b>다음 단계</b> — <a href="/collect">데이터 › 수집</a>에서 리더 팔로 시연을 녹화합니다</p></div>';
+    +'<p style="margin-bottom:0"><b>다음 단계</b> — <a href="/control">로봇 › 제어</a>에서 리더 팔로우를 켜 팔이 잘 따라오는지 보고, <a href="/collect">데이터 › 수집</a>에서 리더 팔로 시연을 녹화합니다</p></div>';
 }
 
 async function openSlot(side,role,step){

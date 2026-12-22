@@ -5,6 +5,7 @@
 """
 import json
 import sys
+import types
 
 import numpy as np
 import pytest
@@ -89,7 +90,7 @@ def run(tmp_path, ds_root, monkeypatch):
     monkeypatch.setattr(FakeGuard, "reason", "")
     monkeypatch.setattr(FakeGuard, "after", 10 ** 9)
     monkeypatch.setattr(sys, "argv", list(sys.argv))
-    robot.bus = None
+    robot.bus = types.SimpleNamespace(sync_read=None)
     rd = tmp_path / "run"
 
     def go(speed=1.0):
@@ -170,4 +171,4 @@ def test_replay_api_rejects(client, main_mod, ds_root, monkeypatch):
     r = post({"ds": "rp_ds", "ep": 0, "speed": 3})
     assert r.status_code == 400
     assert client.get("/api/replay/status").json() == {"alive": False, "job": ""}
-    assert client.post("/api/replay/estop/replay_x", headers=ORIGIN).status_code == 400
+    assert client.post("/api/estop/replay_x", headers=ORIGIN).status_code == 400

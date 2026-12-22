@@ -305,7 +305,7 @@ $('b_replay').onclick=replayStart;
 $('b_rpstop').onclick=async()=>{ if(RP.jid) await jpost('/api/kill/'+encodeURIComponent(RP.jid)); rpPoll(); };
 $('b_rpestop').onclick=async()=>{
   if(!RP.jid) return;
-  const r=await jpost('/api/replay/estop/'+encodeURIComponent(RP.jid));
+  const r=await jpost('/api/estop/'+encodeURIComponent(RP.jid));
   if(r.error) alert(r.error);
   rpPoll();
 };

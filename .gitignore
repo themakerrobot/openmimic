@@ -13,6 +13,7 @@ outputs/
 # openmimic 런타임 (기기마다 다르고 매번 바뀝니다)
 openmimic_jobs/
 openmimic_run/
+openmimic_before_import/
 openmimic_marks.json
 openmimic_envs/
 openmimic_projects.json

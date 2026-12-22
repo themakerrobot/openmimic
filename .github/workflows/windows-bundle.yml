@@ -189,6 +189,24 @@ jobs:
           & "$app\python\python.exe" -c "import torch, lerobot; print('torch', torch.__version__, torch.__file__)"
           & "$app\python\Scripts\hf.cmd" version
 
+      - name: 예전 폴더에서 가져오기 (ImportOldData.bat)
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $old = Join-Path $env:RUNNER_TEMP '예전 판\OpenMimic'
+          $ck = "$old\outputs\run1\checkpoints"
+          New-Item -ItemType Directory -Force "$old\data\hf\lerobot\local\컵 집기\meta", "$ck\000100" | Out-Null
+          Copy-Item "$env:APP\main.py" $old
+          '{"mode": "bimanual"}' | Set-Content -Encoding utf8NoBOM "$old\openmimic_config.json"
+          '{}' | Set-Content -Encoding utf8NoBOM "$old\data\hf\lerobot\local\컵 집기\meta\info.json"
+          New-Item -ItemType Junction -Path "$ck\last" -Target "$ck\000100" | Out-Null
+          # 끌어다 놓기와 같은 방식(폴더 경로가 첫 인자). 확인 질문과 pause 에는 Enter
+          "`n`n" | & "$env:APP\ImportOldData.bat" $old
+          $new = Join-Path $env:APP 'outputs\run1\checkpoints\last'
+          if (-not (Test-Path "$env:APP\data\hf\lerobot\local\컵 집기\meta\info.json")) { throw '데이터셋을 가져오지 못했습니다' }
+          if ((Get-Content "$env:APP\openmimic_config.json" -Raw) -notmatch 'bimanual') { throw '설정을 가져오지 못했습니다' }
+          if (-not (Get-Item $new).Target -or (Get-Item $new).Target -like "$old*") { throw 'last 링크가 새 폴더를 가리키지 않습니다' }
+          Remove-Item -Recurse -Force "$env:APP\outputs", "$env:APP\data\hf\lerobot\local", "$env:APP\openmimic_config.json", "$env:APP\openmimic_before_import"
+
       - name: 푼 폴더의 파이썬으로 자동 시험
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
@@ -291,3 +309,7 @@ jobs:
           else
             gh release create "v$VERSION" --repo "$REPO" --target "$GITHUB_SHA" --title "OpenMimic $VERSION" --notes-file notes.md
           fi
+          # 이전 버전 zip 은 위에서 지웠으므로 링크가 끊긴 예전 Release 도 지웁니다 (태그는 남김 — 그 시점의 소스)
+          gh release list --repo "$REPO" --limit 100 --json tagName --jq '.[].tagName' |
+            { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | { grep -vx "v$VERSION" || true; } |
+            while read -r t; do gh release delete "$t" --repo "$REPO" --yes; done

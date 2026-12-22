@@ -124,17 +124,25 @@ def lan_urls(port):
 
 # ------------------------------- 상수 ---------------------------------------
 CTL_JOINTS = ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper"]
-CONTROL_HZ = 20
+CONTROL_HZ = 20           # 제어 화면에 상태를 보내는 주기
+ARM_HZ = 40               # 팔 루프(리더 읽기 → 명령 쓰기) 주기. 높을수록 리더와의 시차가 줄어듭니다
+#                           이 루프의 시각은 time.perf_counter() 로 잽니다 — Windows 의 monotonic() 은 Python 3.12 까지 15.6 ms 단위라
+#                           25 ms 주기에서는 한 스텝 이동량이 0~2배로 들쭉날쭉해집니다
+ARM_IDLE_S = 0.002        # 통신이 느려 주기를 넘겨도 이만큼은 쉼 — 잠금을 놓아 E-STOP·토크 명령이 끼어들 수 있게
 FEEDBACK_HZ = 10
 TRACK_WARN_DEG = 6.0      # 명령과 실측이 이만큼 벌어지면 '안 따라옴' 경고
-STUCK_HOLD_S = 1.0        # 그 상태가 이만큼 계속돼야 경고 — 움직이는 동안의 정상적인 지연(한두 주기)은 빼려고
+TRACK_LAG_S = 0.3         # 최근 이 시간 안의 명령 범위에 실측이 들어 있으면 '늦게 따라오는 중' 이라 경고하지 않음
+STUCK_HOLD_S = 1.0        # 그 상태가 이만큼 계속돼야 경고
 GOAL_REFRESH_S = 1.0      # 데드밴드 안이어도 이 주기로 목표를 다시 씀 (놓친 명령 복구)
 TEMP_READ_S = 1.0         # 서보 온도 읽기 주기
+ERR_HOLD_S = 0.5          # 통신 오류가 이만큼 이어져야 화면에 알림 — 패킷 하나 빠진 것은 다음 주기에 다시 읽음
 NOTE_HOLD_S = 8.0         # 제어 탭 버튼(토크·팔로우) 실패 문구를 보여 주는 시간
 TEMP_WARN_C = 55          # 이 이상이면 경고
 TEMP_HOT_C = 65           # 이 이상이면 위험 (STS3215 기본 셧다운 70°C)
-MAX_STEP_DEG = 2.5        # 슬라이더 제어 시 스텝당 최대 이동
-FOLLOW_STEP_DEG = 6.0     # 리더 팔로우 시 스텝당 최대 이동 (반응성↑)
+SLIDER_DEG_S = 50.0       # 슬라이더 제어 시 최대 속도
+FOLLOW_DEG_S = 120.0      # 리더 팔로우를 켠 직후 리더 자세로 다가가는 최대 속도
+FOLLOW_FAST_DEG_S = 240.0  # 리더 자세를 따라잡은 뒤의 최대 속도
+FOLLOW_NEAR_DEG = 6.0     # 모든 관절이 이 안이면 따라잡은 것으로 봄
 CTL_STREAM_FPS = 15
 PREVIEW_FPS = 10          # record worker 가 미리보기 JPEG 을 갱신하는 주기
 PREVIEW_W = 480           # 미리보기 JPEG 최대 가로(px) — 원본 해상도는 데이터셋에만
@@ -1750,23 +1758,17 @@ def retrying_writes(bus, retry=CONFIG_WRITE_RETRY):
 
 def torque_off_all(bus):
     """모든 모터 Torque_Enable=0 (+ Lock=0). 한 모터가 실패해도 끝까지 갑니다. 반환: 실패한 모터 목록."""
-    M.release_port(bus)
-    failed = []
-    for motor in bus.motors:
-        if not M.write_nothrow(bus, motor, "Torque_Enable", 0):
-            failed.append(motor)
-        M.write_nothrow(bus, motor, "Lock", 0, tries=1)     # Feetech 만 (Dynamixel 은 건너뜀)
-    return failed
+    return M.torque_off_all(bus)
 
 
 def close_arm(dev, disable_torque=True):
     """SOFollower/SOLeader 하나를 최대한 닫습니다. 연결 도중 실패해 is_connected 가 False 여도
-    (카메라 하나 실패 등) 열린 포트·카메라를 모두 정리합니다. 예외를 내지 않습니다."""
-    bus = getattr(dev, "bus", None)
+    (카메라 하나 실패 등) 열린 포트·카메라를 모두 정리합니다. 예외를 내지 않습니다. 반환: 토크를 풀지 못한 모터."""
+    bus, failed = getattr(dev, "bus", None), []
     try:
         if bus is not None and bus.is_connected:
             if disable_torque:
-                torque_off_all(bus)
+                failed = torque_off_all(bus) or []
             M.close_port(bus)
     except Exception:
         pass
@@ -1776,6 +1778,7 @@ def close_arm(dev, disable_torque=True):
                 cam.disconnect()
         except Exception:
             pass
+    return failed
 
 
 def _snapshot_calib(bus, out):
@@ -1889,6 +1892,10 @@ class ArmCtl:
         self.follow = False
         self.track = {}    # 명령(cmd) 대비 실측 오차 — 서보가 실제로 따라오는지
         self.track_since = {}  # 관절별로 오차가 기준을 넘기 시작한 시각 (계속 넘는 동안만 유지)
+        self.cmd_log = collections.deque()   # 최근 TRACK_LAG_S 동안의 (시각, 명령)
+        self.caught = False    # 리더 팔로우: 리더 자세를 따라잡았는지 (그 뒤에만 빠른 상한)
+        self.last_step = 0.0
+        self.fail_since = None   # 통신이 연속으로 실패하기 시작한 시각
         self.temp = {}     # 서보 온도(°C)
         self.ten = {}      # Torque_Enable 실제 값 (서보가 스스로 토크를 뺐는지)
         self.load = {}     # Present_Load — 버티는 중이면 큽니다
@@ -1944,6 +1951,8 @@ class ArmCtl:
         self.cmd = dict(self.actual)
         self.track = dict.fromkeys(CTL_JOINTS, 0.0)
         self.track_since = {}
+        self.cmd_log.clear()
+        self.caught = False
         self.temp = {}
         self.ten = {}
         self.load = {}
@@ -2004,7 +2013,7 @@ class ArmCtl:
     def _loop(self):
         last_fb = 0.0
         while self.running and self.connected:
-            t0 = time.monotonic()
+            t0 = time.perf_counter()
             try:
                 with self.lock:
                     if self.robot is None:
@@ -2023,10 +2032,10 @@ class ArmCtl:
                         self.track = {n: round(self.actual.get(n, 0.0)
                                                - self.cmd.get(n, self.actual.get(n, 0.0)), 1)
                                       for n in CTL_JOINTS}
-                        # 한 번 벌어진 것으로는 경고하지 않습니다 — 리더를 빠르게 움직이면 서보가 명령보다
-                        # 한두 주기 늦는 것이 정상이라, 순간 오차만 보면 양팔 모두 계속 경고가 뜹니다
-                        for n, e in self.track.items():
-                            if self.torque and abs(e) > track_limit(n):
+                        # 서보는 명령보다 늘 조금 늦어서, 빨리 움직이는 동안은 지금 명령과의 차이가 계속 큽니다.
+                        # 그래서 지금 명령이 아니라 최근 명령들의 범위에서 벗어난 만큼만 봅니다
+                        for n in CTL_JOINTS:
+                            if self.torque and self.off_track(n) > track_limit(n):
                                 self.track_since.setdefault(n, t0)
                             else:
                                 self.track_since.pop(n, None)
@@ -2055,10 +2064,19 @@ class ArmCtl:
                                     break
                                 except Exception:
                                     continue
-                self.err = ""
+                self.err, self.fail_since = "", None
             except Exception as e:
-                self.err = str(e)
-            time.sleep(max(0.0, 1.0 / CONTROL_HZ - (time.monotonic() - t0)))
+                self.fail_since = self.fail_since or t0
+                if time.perf_counter() - self.fail_since >= ERR_HOLD_S:
+                    self.err = str(e)
+            time.sleep(max(ARM_IDLE_S, 1.0 / ARM_HZ - (time.perf_counter() - t0)))
+
+    def off_track(self, n):
+        """실측이 최근 TRACK_LAG_S 동안의 명령 범위에서 벗어난 크기 (범위 안이면 0)."""
+        v = [c[n] for _t, c in self.cmd_log if n in c]
+        if not v or n not in self.actual:
+            return 0.0
+        return max(0.0, min(v) - self.actual[n], self.actual[n] - max(v))
 
     # --- 입출력 (호출자가 lock 을 잡거나, 루프 스레드 안에서만) -------------------
     def read(self):
@@ -2081,6 +2099,7 @@ class ArmCtl:
                 self.cmd = dict(self.actual)
                 self.robot.send_action({f"{k}.pos": v for k, v in self.actual.items()})
                 self.track_since = {}
+                self.cmd_log.clear()
                 try:
                     self.robot.bus.enable_torque()
                 except Exception as e:
@@ -2100,13 +2119,26 @@ class ArmCtl:
     def step(self):
         """cmd 를 target 으로 제한 속도 이동. 엔코더 값은 절대 안 섞음(떨림 방지).
         변화가 없으면 쓰지 않음 — 도달 후엔 서보가 자체 유지."""
+        now = time.perf_counter()
+        dt, self.last_step = now - self.last_step, now
         if not (self.robot and self.torque):
+            self.caught = False
             return
         goal = {}
-        now = time.monotonic()
         # 상한은 ° 기준입니다. OMX(-100~100)는 1 단위가 약 1.8° 라 그만큼 나눠서 같은 실제 속도로 맞춥니다
         dpu = kind()["deg_per_unit"]
-        cap = (FOLLOW_STEP_DEG if self.follow else MAX_STEP_DEG) / dpu
+        # 팔로우를 막 켰거나 통신이 끊겼다 이어지면 리더와 자세가 벌어져 있을 수 있어, 따라잡을 때까지는 느린 상한을 씁니다
+        if not self.follow or dt > TRACK_LAG_S:
+            self.caught = False
+        elif not self.caught:
+            # 리더가 팔로워의 가동 범위 밖에 있을 수 있어 범위 안으로 자른 값과 비교합니다
+            self.caught = all(abs(min(max(self.target[n], self.limits[n][0]), self.limits[n][1]) - self.cmd[n])
+                              * (dpu if n != "gripper" else 1.0) <= FOLLOW_NEAR_DEG
+                              for n in CTL_JOINTS if n in self.target and n in self.cmd)
+        speed = (FOLLOW_FAST_DEG_S if self.caught else FOLLOW_DEG_S) if self.follow else SLIDER_DEG_S
+        # 실제로 지난 시간만큼만 — 통신이 느린 PC 에서도 속도가 같습니다. 한 번에 몰아 움직이지 않게 두 주기까지만 셉니다
+        # (막 시작했거나 끊겼다 이어진 첫 스텝은 한 주기만)
+        cap = speed * (min(dt, 2.0 / ARM_HZ) if dt <= TRACK_LAG_S else 1.0 / ARM_HZ) / dpu
         for n in CTL_JOINTS:
             cur = self.cmd.get(n, self.actual.get(n, 0.0))
             lo, hi = self.limits[n]
@@ -2127,6 +2159,9 @@ class ArmCtl:
             self.robot.send_action({f"{k}.pos": v for k, v in goal.items()})
             for n in goal:
                 self._last_goal[n] = now
+        self.cmd_log.append((now, dict(self.cmd)))
+        while len(self.cmd_log) > 1 and self.cmd_log[1][0] <= now - TRACK_LAG_S:
+            self.cmd_log.popleft()
 
 
 class LeaderCtl:
@@ -3019,8 +3054,13 @@ def start_update_checker():
 def update_chip():
     if UPDATE["behind"] <= 0:
         return ""
-    tip = ("새 버전이 있습니다 — 실행 중인 작업이 없을 때 OpenMimic 을 켠 터미널(창)에서 Ctrl+C 로 끈 뒤 이 명령을 실행하세요: "
-           f"{UPDATE_CMD} ({UPDATE['branch']} · +{UPDATE['behind']})")
+    if (UPDATE_DIR / "openmimic_bundle.json").is_file():
+        tip = ("새 버전이 나왔습니다 — 새 zip 을 받아 새 폴더에 풀고, 이 OpenMimic 을 끈 뒤 새 폴더의 ImportOldData.bat 을 "
+               "더블클릭하면 데이터·모델·설정을 가져옵니다. 받는 곳: "
+               f"https://huggingface.co/leeyunjai/openmimic/tree/main/release ({UPDATE['branch']})")
+    else:
+        tip = ("새 버전이 있습니다 — 실행 중인 작업이 없을 때 OpenMimic 을 켠 터미널(창)에서 Ctrl+C 로 끈 뒤 이 명령을 실행하세요: "
+               f"{UPDATE_CMD} ({UPDATE['branch']} · +{UPDATE['behind']})")
     return (f'<a href="/jobs" title="{esc(tip)}" onclick="alert(this.title);return false">'
             f'<span class="badge b-warn">업데이트 있음</span></a>')
 
@@ -3052,6 +3092,10 @@ def nav_html(active=""):
         href = "/jobs" if j["kind"] == "control" else f'/jobs/{esc(j["id"])}'
         right += (f'<a href="{href}" class=jobtxt title="실행 중인 작업 — {esc(j["id"])}"><span class="dot live"></span>'
                   f'<span class=jobk>{esc(label)}</span><span class=jobid> · {esc(j["id"])}</span>{extra}</a>')
+        armjob = next((x for x in running if x["kind"] in ARM_JOB_KINDS), None)
+        if armjob:                     # 어느 탭에 있든 바로 누를 수 있게
+            right += (f'<button type=button class="estop barstop" onclick="armEstop({esc(json.dumps(armjob["id"]))})" '
+                      'title="그 자리에서 곧바로 토크를 풉니다 — 팔이 떨어질 수 있으니 받치세요">E-STOP</button>')
 
     def tab(href, label, key):
         return f'<a href="{href}"{" class=on" if key == active else ""}><span class=tl>{label}</span></a>'
@@ -4319,6 +4363,51 @@ def make_devices(spec):
     return robot, teleop, subs
 
 
+class EStop(Exception):
+    """수집 중 E-STOP — 토크를 이미 푼 상태라 팔을 더 읽거나 움직이지 않고 끝냅니다."""
+
+
+class SoftFollow:
+    """수집용 robot.send_action 감싸기 — 리더와 자세가 벌어져 있으면 FOLLOW_DEG_S 로 다가간 뒤부터 리더 값을 그대로 보냅니다.
+    record_loop 은 리더 값을 바로 보내므로, 수집을 켤 때나 에피소드를 저장하는 동안 리더를 옮겨 두면 팔로워가 한 번에 튑니다.
+    robot.get_observation 을 먼저 부르는 순서(record_loop 과 같음)를 전제로, 마지막 실측에서 출발합니다."""
+
+    def __init__(self, robot, dpu):
+        self.dpu = dpu
+        self.caught = False
+        self.pos, self.cmd, self.t = {}, {}, -1e9
+        obs_fn, send_fn = robot.get_observation, robot.send_action
+
+        def get_observation():
+            o = obs_fn()
+            self.pos = {k: float(v) for k, v in o.items() if k.endswith(".pos")}
+            return o
+
+        robot.get_observation = get_observation
+        robot.send_action = lambda action: send_fn(self.limit(action))
+
+    def reset(self):
+        self.caught = False
+
+    def limit(self, action):
+        now = time.perf_counter()
+        dt, self.t = now - self.t, now
+        if dt > TRACK_LAG_S:                # 처음이거나 한동안(저장 등) 명령이 끊겼음
+            self.caught = False
+        if self.caught:
+            self.cmd = dict(action)
+            return action
+        out, near = {}, True
+        for k, v in action.items():
+            scale = 1.0 if k.endswith("gripper.pos") else self.dpu
+            cur = self.cmd.get(k, self.pos.get(k, v))
+            cap = FOLLOW_DEG_S * min(dt, 0.05) / scale
+            out[k] = cur + max(-cap, min(cap, v - cur))
+            near = near and abs(v - out[k]) * scale <= FOLLOW_NEAR_DEG
+        self.caught, self.cmd = near, dict(out)
+        return out
+
+
 class _Preview:
     """robot.get_observation() 을 감싸 최신 카메라 프레임을 잡아두고, 별도 스레드가
     PREVIEW_FPS 로 JPEG + status.json 을 씁니다. record 루프에는 인코딩 비용을 얹지 않습니다."""
@@ -4467,7 +4556,8 @@ def worker_record(jid):
               "elapsed": 0.0, "err": "", "repo_id": spec.get("repo_id", ""), "cams": [],
               "temp": {}, "maxtemp": None, "last": "", "fps": int(spec.get("fps") or 0), "hz": None}
     events = {"exit_early": False, "rerecord_episode": False, "stop_recording": False}
-    ui = {"start": False, "hold": False}    # 대기 중 '녹화 시작' 을 눌렀는지 · 리셋 자동 시작을 멈췄는지
+    ui = {"start": False, "hold": False, "estop": False}    # 대기 중 '녹화 시작' · 리셋 자동 시작 멈춤 · E-STOP 을 눌렀는지
+    arm_lock = threading.RLock()     # 팔 통신은 이 잠금 안에서만 — E-STOP 이 명령 스레드에서 토크를 풀 때 패킷이 섞이지 않게
 
     def on_key(k):
         # exit_early 는 record_loop 안에서 소비되므로, 어느 단계에 있든 현재 루프를 깨웁니다.
@@ -4495,6 +4585,14 @@ def worker_record(jid):
         elif k == "q":
             events["stop_recording"] = True
             events["exit_early"] = True
+        elif k == "e":
+            # 녹화 루프를 기다리지 않고 여기서 바로 풉니다 — 영상 저장 중(수 초)에도 들어야 합니다
+            ui["estop"] = True
+            events["stop_recording"] = True
+            events["exit_early"] = True
+            failed = release_arms()
+            put(estop=True, err=("토크를 풀지 못한 모터: " + ", ".join(failed) + " — 전원을 내리세요") if failed else "")
+            logging.warning("E-STOP — 토크를 풀었습니다" + (f" (실패: {failed})" if failed else ""))
 
     alive = {"on": True}
 
@@ -4531,17 +4629,29 @@ def worker_record(jid):
     released = {"done": False}
 
     def release_arms():
-        """팔로워 토크 해제 + 포트 닫기, 리더도 닫기. 한 번만 합니다.
+        """팔로워 토크 해제 + 포트 닫기, 리더도 닫기. 한 번만 합니다. 반환: 토크를 풀지 못한 모터.
         양팔에서 한쪽만 연결된 채 실패해도 is_connected 가 False 라 disconnect() 를 건너뛰므로 팔별로 닫습니다."""
-        if released["done"]:
-            return
-        released["done"] = True
-        if robot is not None:
-            for d in ([robot.left_arm, robot.right_arm] if hasattr(robot, "left_arm") else [robot]):
-                close_arm(d)
-        if teleop is not None:
-            for d in ([teleop.left_arm, teleop.right_arm] if hasattr(teleop, "left_arm") else [teleop]):
-                close_arm(d, disable_torque=kind(spec)["leader_torque"])   # OMX 리더는 그리퍼 토크를 끔
+        failed = []
+        with arm_lock:          # E-STOP 스레드가 푸는 중이면 끝날 때까지 기다립니다 — 먼저 종료하면 토크가 남습니다
+            if released["done"]:
+                return failed
+            released["done"] = True
+            if robot is not None:
+                for d in ([robot.left_arm, robot.right_arm] if hasattr(robot, "left_arm") else [robot]):
+                    failed += close_arm(d) or []
+            if teleop is not None:
+                for d in ([teleop.left_arm, teleop.right_arm] if hasattr(teleop, "left_arm") else [teleop]):
+                    close_arm(d, disable_torque=kind(spec)["leader_torque"])   # OMX 리더는 그리퍼 토크를 끔
+        return failed
+
+    def locked(fn):
+        """팔 통신 함수를 잠금 안에서 부르고, E-STOP 뒤에는 부르지 않고 EStop 을 냅니다."""
+        def call(*a, **k):
+            with arm_lock:
+                if ui["estop"]:
+                    raise EStop()
+                return fn(*a, **k)
+        return call
 
     try:
         # torch 까지 끌려와서 첫 실행은 수십 초 걸립니다 — 단계를 화면에 알려 줍니다.
@@ -4605,9 +4715,12 @@ def worker_record(jid):
         followers = [robot.left_arm, robot.right_arm] if hasattr(robot, "left_arm") else [robot]
         leaders = [teleop.left_arm, teleop.right_arm] if hasattr(teleop, "left_arm") else [teleop]
         for d in followers:
-            connect_follower(d)
+            locked(connect_follower)(d)
         for d in leaders:
-            connect_leader(d)
+            locked(connect_leader)(d)
+        for d in followers + leaders:
+            M.retry_reads(d.bus)
+        soft = SoftFollow(robot, kind(spec)["deg_per_unit"])
         # 미리보기 이름은 관측 키 기준 — 양팔이면 left_wrist / right_wrist / top 처럼 접두사가 붙습니다
         # (robot.cameras 는 호환용이라 양팔에서 이름이 겹칩니다)
         status["cams"] = [k for k, v in robot.observation_features.items() if isinstance(v, tuple)]
@@ -4646,18 +4759,21 @@ def worker_record(jid):
                     status["temp"], status["maxtemp"] = hs["temp"], hs["maxtemp"]
             return o
 
-        robot.get_observation = guarded_obs
+        robot.get_observation, robot.send_action = locked(guarded_obs), locked(robot.send_action)
+        teleop.get_action = locked(teleop.get_action)
 
         def idle(last="", auto=0):
             """대기(READY). 기록하지 않고 리더 팔로우만 유지합니다.
             dataset=None 이면 record_loop 은 add_frame 을 건너뜁니다.
             auto>0 이면 리셋 시간 — 그 시간이 지나면 '녹화 시작' 을 누른 것처럼 다음 녹화를 시작합니다 ('p' 로 멈춤)."""
             ui["start"] = ui["hold"] = False
+            soft.reset()
             events["rerecord_episode"] = False    # 대기 중에 누른 '버리고 다시' 가 다음 에피소드를 버리지 않게
             put(phase="ready", t0=time.time() if auto else None, phase_len=auto, auto=bool(auto),
                 episode=dataset.num_episodes, last=last)
             deadline = time.monotonic() + auto if auto else None
-            while not ui["start"] and not events["stop_recording"]:
+            while not events["stop_recording"]:
+                go = ui["start"]
                 chunk = READY_CHUNK_S
                 if deadline is not None:
                     if ui["hold"]:
@@ -4665,9 +4781,12 @@ def worker_record(jid):
                         put(t0=None, phase_len=0, auto=False)
                     else:
                         left = deadline - time.monotonic()
-                        if left <= 0:
-                            break
-                        chunk = min(READY_CHUNK_S, left)
+                        go = go or left <= 0
+                        chunk = min(READY_CHUNK_S, max(0.0, left))
+                if go:
+                    if soft.caught:
+                        break
+                    chunk = 0.1               # 팔로워가 리더 자세로 다가가는 중 — 따라잡은 뒤에 녹화를 시작합니다
                 record_loop(robot=robot, events=events, fps=fps,
                             teleop_action_processor=tap, robot_action_processor=rap,
                             robot_observation_processor=rop, teleop=teleop,
@@ -4724,10 +4843,15 @@ def worker_record(jid):
                     recorded += 1
                     last = f"episode {dataset.num_episodes - 1} 저장 ({dt:.0f}초)"
                     put(recorded=recorded)
+            except EStop:
+                logging.info("Discard episode (E-STOP)")
+                dataset.clear_episode_buffer()
             finally:
                 # 팔부터 놓습니다 — with 를 빠져나가며 VideoEncodingManager 가 finalize(영상 마무리)를 하는 동안
                 # 팔로워가 토크가 걸린 채(리더도 안 따라감) 남지 않게, 그리고 두 번째 '중지'(SIGKILL)에도 토크가 남지 않게.
                 release_arms()
+    except EStop:
+        pass                                # 준비 단계에서 누른 E-STOP
     except Exception as e:
         logging.exception("record worker failed")
         put(phase="error", err=f"{type(e).__name__}: {e}")

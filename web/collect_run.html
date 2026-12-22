@@ -24,12 +24,12 @@
 </style>
 <div class=wrap>
 <h2>수집 진행 중</h2>
-<div class=runbar><span class="badge b-run" id=rbadge>session</span>
+<div class=runbar><span class="badge b-run" id=rbadge>…</span>
   <span class=mono id=jid></span>
   <span class=mono id=repo style="color:var(--muted)"></span>
   <button id=mute onclick="toggleMute()" style="margin-left:auto" title="녹화 시작·저장·마지막 3초 신호음">소리 켜짐</button>
   <button class=danger onclick="stopRec()"
-          title="워커 프로세스를 죽입니다. 정상 종료는 아래 '수집 끝내기'">강제 종료</button></div>
+          title="수집이 응답하지 않을 때만 씁니다. 평소에는 아래 '수집 끝내기'">강제 종료</button></div>
 <div class=rec>
   <div class=card>
     <div class=phase id=phase>…</div>
@@ -46,7 +46,7 @@
     <div class=statline id=temps style="margin-top:6px"></div>
     <p id=health class=badge style="display:none;margin-top:8px"></p>
     <p id=err class="badge b-bad" style="display:none;margin-top:10px"></p>
-    <p id=ended style="display:none;margin-top:10px">수집 작업이 끝났습니다 — 위 메시지와 아래 로그를 확인하세요.
+    <p id=ended style="display:none;margin-top:10px">수집 작업이 끝났습니다 — 저장된 에피소드는 그대로 있습니다. 위 메시지와 아래 로그를 확인하세요.
       <button onclick="location.href='/collect'">수집 화면으로</button></p>
   </div>
   <div class=bigkeys id=keys_ready style="display:none">
@@ -90,14 +90,22 @@ async function endRec(){
 }
 async function stopRec(){
   const L=[
-   '워커를 SIGKILL 로 즉시 죽입니다.','',
+   '수집 작업을 바로 끊습니다. 응답하지 않을 때만 쓰세요.','',
    '• 녹화 중이던 에피소드와 아직 인코딩되지 않은 영상이 사라집니다.',
    '• 메타가 마무리되지 않아 데이터셋이 안 열릴 수 있습니다 — 데이터셋 탭의 복구로 살릴 수 있습니다.',
-   '• 팔 토크가 켜진 채 남습니다 — 제어 탭에서 토크 OFF 하거나 전원을 내리세요.','',
-   '응답 없는 워커를 끊을 때만 쓰세요.',
+   '• 토크부터 풀어 보지만, 응답이 없으면 켜진 채 남습니다 — 팔을 받치고 전원을 내리세요.','',
    '정상 종료는 대기 상태의 [수집 끝내기] 입니다.','',
    '그래도 강제 종료할까요?'];
   if(!confirm(L.join('\n')))return;
+  try{ await fetch('/api/estop/'+JID,{method:'POST'}); }catch(e){}
+  // 토크를 풀었다고 답한 작업은 저장된 에피소드를 마무리하는 중 — 끊으면 데이터셋이 깨지므로 1분까지 기다립니다. 답이 없으면 2초 뒤 끊습니다
+  for(let t=0,acked=false;t<120;t++){
+    await new Promise(r=>setTimeout(r,500));
+    let s={}; try{ s=await (await fetch('/api/record_status/'+JID)).json(); }catch(e){}
+    if(s.alive===false){ location.reload(); return; }
+    acked=acked||!!(s.status||{}).estop;
+    if(t>=3 && !acked) break;
+  }
   const d = await (await fetch('/api/kill/'+JID+'?force=1',{method:'POST'})).json();
   if(!d.ok) alert('종료 실패 — 이미 죽었거나 pid 를 못 찾았습니다');
   setTimeout(()=>location.reload(),1500);
@@ -121,7 +129,7 @@ function paint(d){
   const label={starting:'준비 중…',importing:'lerobot 불러오는 중…',devices:'팔 객체 만드는 중…',
                dataset:'데이터셋 여는 중…',connecting:'팔·카메라 연결 중…',
                ready:s.auto?('리셋 — '+Math.max(0,Math.ceil((s.phase_len||0)-(s.elapsed||0)))+'초 뒤 자동 녹화'):'대기 — 녹화 시작을 누르세요',
-               record:'● RECORD',saving:'저장 중…',finalizing:'마무리 중…',done:'완료',error:'오류'}[ph]||ph;
+               record:'● 녹화 중',saving:'저장 중…',finalizing:'마무리 중…',done:'완료',error:'오류'}[ph]||ph;
   const PREP={starting:1,importing:1,devices:1,dataset:1,connecting:1};
   $('phase').textContent=label; $('phase').className='phase '+ph;
   $('pbar').className='pbar '+ph;
@@ -134,7 +142,7 @@ function paint(d){
   $('el').textContent = s.elapsed==null?'0.0':Number(s.elapsed).toFixed(1);
   $('plen').textContent = s.phase_len||'-';
   $('repo').textContent = s.repo_id||'';
-  $('rbadge').textContent = ph==='record' ? 'recording' : ph;
+  $('rbadge').textContent = {ready:'대기',record:'녹화 중',saving:'저장 중',finalizing:'마무리 중',done:'완료',error:'오류'}[ph]||'준비 중';
   $('rbadge').className = 'badge '+(ph==='record'?'b-bad':ph==='ready'?'b-warn':'b-run');
   $('keys_ready').style.display = ph==='ready' && d.alive ? '' : 'none';
   $('b_hold').style.display = ph==='ready' && s.auto ? '' : 'none';
@@ -152,7 +160,7 @@ function paint(d){
     $('hint').textContent = ph==='ready' && s.auto
       ? '리셋 시간입니다 — 기록하지 않습니다. 물체와 자세를 제자리에 놓으세요. 시간이 끝나면 다음 녹화가 자동으로 시작됩니다 (더 필요하면 자동 시작 멈춤).'
       : ph==='ready'
-      ? '기록하지 않습니다. 팔은 리더를 계속 따라가니 물체와 자세를 제자리에 놓고, 준비되면 녹화 시작을 누르세요.'
+      ? '기록하지 않습니다. 팔은 리더를 계속 따라가니 물체와 자세를 제자리에 놓고, 준비되면 녹화 시작을 누르세요. 팔이 리더 자세로 다가가는 중이면 따라잡은 뒤에 시작합니다.'
       : ph==='record'
       ? '기록 중입니다. 에피소드 최대(초)가 지나면 자동으로 저장됩니다.'
       : '';
@@ -195,12 +203,13 @@ function paint(d){
   else if(hs&&hs.msgs&&hs.msgs.length){ hb.style.display=''; hb.className='badge '+(hs.level==='stop'?'b-bad':'b-warn');
     hb.textContent='서보 상태: '+hs.msgs.join(' · '); }
   else hb.style.display='none';
+  if(s.estop){ $('phase').textContent='E-STOP — 토크를 풀었습니다'; $('phase').className='phase error'; }
   if(s.err){ $('err').style.display=''; $('err').textContent=s.err; } else { $('err').style.display='none'; }
   if(!camsBuilt && s.cams && s.cams.length) buildCams(s.cams);
   $('tail').textContent=d.tail||'';
   if(!d.alive){
     // 정상 완료면 수집 화면으로 돌아가고, 오류·서보 이상·비정상 종료면 이유를 읽을 수 있게 이 화면에 남습니다
-    if(ph==='done' && !s.health_stop && !s.err) setTimeout(()=>location.reload(),1200);
+    if(ph==='done' && !s.health_stop && !s.err && !s.estop) setTimeout(()=>location.reload(),1200);
     else if(!ENDED){
       ENDED=true; $('ended').style.display='';
       if(ph!=='error' && ph!=='done'){ $('phase').textContent='중단됨 (비정상 종료)'; $('phase').className='phase error'; }

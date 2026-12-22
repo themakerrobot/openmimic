@@ -384,12 +384,15 @@ def api_replay_status(jid: str = ""):
             "ep": arg("--dataset.episode"), "tail": tail[-1500:], "hint": hint}
 
 
-@app.post("/api/replay/estop/{jid}")
-def api_replay_estop(jid: str):
-    """복귀 없이 곧바로 토크 해제 — 실행기가 매 프레임 cmd 파일을 봅니다 (신호는 '중지' = 시작 자세 복귀)."""
-    j = _replay_job(jid)
-    if j is None or not om.job_alive(j):
-        return JSONResponse({"error": "돌고 있는 재생 작업이 없습니다"}, status_code=400)
+@app.post("/api/estop/{jid}")
+def api_estop(jid: str):
+    """수집·추론·재생을 복귀 없이 곧바로 토크 해제 (신호는 '중지' = 시작 자세 복귀).
+    실행기(추론·재생)는 cmd 파일의 estop, 수집 worker 는 키 'e' 로 받습니다."""
+    j = om.load_json(om.JOB_DIR / f"{jid}.json", {}) if om.safe_name(jid) else {}
+    if j.get("kind") not in om.ARM_JOB_KINDS or not om.job_alive(j):
+        return JSONResponse({"error": "돌고 있는 팔 작업이 없습니다 — 이미 끝났습니다"}, status_code=400)
+    if j["kind"] == "record":
+        return {"ok": True} if om.send_cmd(jid, "e") else JSONResponse({"error": "E-STOP 을 전하지 못했습니다 — 전원을 내리세요"}, status_code=500)
     with open(om.run_dir(jid) / "cmd", "a", encoding="utf-8") as f:
         f.write("estop\n")
     return {"ok": True}

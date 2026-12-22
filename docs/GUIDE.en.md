@@ -78,7 +78,8 @@ The four main tabs at the top follow the work order: **Robot · Data · Training
 
 - Each list row shows one button (e.g. **Run** on a model); the rest, such as download, export and delete, are in the **⋯** menu at the end of the row
 - Rarely used settings and long explanations are folded under **›**
-- **Yellow buttons** (start recording, start rollout, replay on the arm, torque ON, leader follow ON) energize or move the arm when pressed. A yellow strip also stays on top of the bar meanwhile
+- **Yellow buttons** (start collecting, start rollout, replay on the arm, turn on torque, turn on leader follow) energize or move the arm when pressed. A yellow strip also stays on top of the bar meanwhile
+- **E-STOP** stays in the top bar on every tab, in red, while recording, rollout or replay is running. It **releases torque right where the arm is — support the arm, it may fall.** **Stop** during rollout first returns slowly to the start pose, then releases torque
 - Screen brightness follows the device setting; **☰ menu → Light / dark screen** changes it and this browser remembers it
 - The mat under the 3D arm is to scale — small squares 1 cm, bold squares 5 cm
 - The top right has only the open **project** chip (robot model and single/bimanual; click for the project list) and the **☰ menu**
@@ -113,8 +114,9 @@ The folded **Calibration files** section below lists every arm file on this PC, 
 
 Manual control of the follower. It connects when you open the tab and turns torque off and disconnects when you leave.
 
-- **Torque ON**, then move with the sliders; **Leader follow** makes it follow the leader; **E-STOP** releases torque immediately
-- Joints that cannot follow the command for more than a second (blocked · protection) and overheating are shown in red. With two arms, an arm whose torque did not turn on gets its own warning
+- **Turn on torque**, then move with the sliders; **Leader follow** makes it follow the leader; **E-STOP** releases torque immediately
+- Right after you turn on follow, the arm moves slowly to the leader's pose; once it has caught up, it follows quickly. Before turning it on, put both arms in a similar pose and clear the area
+- Joints that cannot follow the command for more than a second (blocked · protection) and overheating are shown in red. Lagging slightly during fast motion is not flagged. With two arms, an arm whose torque did not turn on gets its own warning
 - Moving to another tab or closing it turns torque off and disconnects — collection and rollout can only start after that
 
 ![Control](img/control.png)
@@ -122,6 +124,7 @@ Manual control of the follower. It connects when you open the tab and turns torq
 ### Data › Collect
 
 Enter the collection settings and start. **Recording does not start by itself** — start it with a key while waiting.
+The follower moves to the leader pose when you start: put both arms in a similar pose and clear the area. If the poses are apart it approaches at a limited speed, and recording begins once it has caught up.
 
 | Key | Action |
 |---|---|

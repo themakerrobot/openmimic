@@ -170,3 +170,24 @@ def test_job_cache_sees_new_content_with_same_mtime(main_mod):
 def test_i18n_single_syllable_keys_not_replaced_inside_words(main_mod):
     assert main_mod.to_en("그대로") == "그대로"
     assert main_mod.to_en("2대").strip().endswith("cam(s)")
+
+
+def test_estop_reaches_every_arm_job_kind(client, main_mod, monkeypatch, tmp_path):
+    """상단바 E-STOP — 수집은 키 e, 추론·재생은 cmd 파일. 팔 작업이 아니거나 끝난 작업이면 거부합니다."""
+    M = main_mod
+    monkeypatch.setattr(M, "job_alive", lambda j: j.get("id") != "rollout_done")
+    monkeypatch.setattr(M, "RUN_DIR", tmp_path)
+    for jid, kind in (("record_es", "record"), ("rollout_es", "rollout"), ("replay_es", "replay"),
+                      ("train_es", "train"), ("rollout_done", "rollout")):
+        M.save_json(M.JOB_DIR / f"{jid}.json", {"id": jid, "kind": kind, "argv": []})
+        M.run_dir(jid).mkdir(parents=True, exist_ok=True)
+    post = lambda j: client.post(f"/api/estop/{j}", headers=ORIGIN).status_code      # noqa: E731
+    try:
+        assert [post(j) for j in ("record_es", "rollout_es", "replay_es")] == [200, 200, 200]
+        assert [p.read_text() for p in M.run_dir("record_es").glob("cmd.*.k")] == ["e"]
+        assert "estop" in (M.run_dir("rollout_es") / "cmd").read_text() and "estop" in (M.run_dir("replay_es") / "cmd").read_text()
+        assert [post(j) for j in ("train_es", "rollout_done", "no_such")] == [400, 400, 400]
+        assert "armEstop" in M.nav_html()
+    finally:
+        for jid in ("record_es", "rollout_es", "replay_es", "train_es", "rollout_done"):
+            (M.JOB_DIR / f"{jid}.json").unlink()

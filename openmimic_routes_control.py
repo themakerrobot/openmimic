@@ -59,7 +59,7 @@ def control_page():
         IMPORTMAP_HTML=om.IMPORTMAP_HTML,
         ARM3D_JS=om.ARM3D_JS,
         arm_panels=arm_panels,
-        MAX_STEP_DEG=om.MAX_STEP_DEG,
+        SLIDER_DEG_S=round(om.SLIDER_DEG_S),
         cam_panels=cam_panels,
         URDF_DIR=om.esc(om.URDF_DIR),
         urdf_path=om.esc(om.kind()["urdf"]),
@@ -83,7 +83,7 @@ def _arms_state():
     out = {}
     for s, a in om.ARMS.items():
         hot = [n for n, t in a.temp.items() if t >= om.TEMP_WARN_C]
-        now = time.monotonic()
+        now = time.perf_counter()          # track_since 와 같은 시계 (ArmCtl 루프)
         # STUCK_HOLD_S 동안 계속 벌어진 관절만. 그리퍼는 물체를 쥐면 명령보다 덜 닫히는 게 정상이라,
         # 서보가 과부하 보호로 토크를 뺀 경우(Torque_Enable=0)만 알립니다
         stuck = ([n for n, t in list(a.track_since.items())

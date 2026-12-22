@@ -34,6 +34,9 @@ def ft_bus(ft):
     bus = FeetechMotorsBus(ft.port, {"a": Motor(1, "sts3215", MotorNormMode.DEGREES),
                                      "b": Motor(2, "sts3215", MotorNormMode.DEGREES)})
     bus.connect(handshake=False)
+    ph, orig = bus.port_handler, bus.port_handler.setPacketTimeout
+    # 가짜 시리얼은 다른 스레드가 답합니다 — PC 가 바쁘면 기본 50 ms 안에 못 답해 '패킷 없음' 이 됩니다
+    ph.setPacketTimeout = lambda n: (orig(n), setattr(ph, "packet_timeout", ph.packet_timeout + 250))[0]
     yield bus
     M.close_port(bus)
 
@@ -129,3 +132,22 @@ def test_torque_off_all_reports_silent_motor(ft, ft_bus, main_mod):
     ft.build_write_stub(l_addr, l_n, 1, 0)
     ft.build_write_stub(t_addr, t_n, 2, 0, reply=False)
     assert main_mod.torque_off_all(ft_bus) == ["b"]
+
+
+def test_retry_reads_survives_a_dropped_packet(ft, ft_bus):
+    addr, n = _addr(ft_bus, "sts3215", "Present_Position")
+    ft.build_sync_read_stub(addr, n, {1: 1000, 2: 2000}, num_invalid_try=1)
+    with pytest.raises(ConnectionError):
+        ft_bus.sync_read("Present_Position", normalize=False)     # lerobot 기본 — 패킷 하나 빠지면 예외
+    ft.stubs.clear()
+    ft.build_sync_read_stub(addr, n, {1: 1000, 2: 2000}, num_invalid_try=2)
+    M.retry_reads(ft_bus)
+    assert ft_bus.sync_read("Present_Position", normalize=False) == {"a": 1000, "b": 2000}
+
+
+def test_retry_reads_still_fails_when_unplugged(ft, ft_bus):
+    addr, n = _addr(ft_bus, "sts3215", "Present_Position")
+    ft.build_sync_read_stub(addr, n, {1: 1000, 2: 2000}, reply=False)
+    M.retry_reads(ft_bus)
+    with pytest.raises(ConnectionError):
+        ft_bus.sync_read("Present_Position", normalize=False)

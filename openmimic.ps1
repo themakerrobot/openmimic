@@ -176,8 +176,7 @@ function Show-Status {
 function Update-OpenMimic {
     if ($Bundled) {
         Write-Host "압축을 풀어 쓰는 판은 새 zip 을 받아 업데이트합니다: https://huggingface.co/leeyunjai/openmimic/tree/main/release"
-        Write-Host "새 폴더에 풀고 OpenMimic 을 끈 뒤, 이 폴더의 data · outputs · openmimic_envs 폴더와 openmimic_*.json 을 새 폴더로 복사하면 데이터·설정이 이어집니다"
-        Write-Host "단, openmimic_bundle.json 과 openmimic_i18n_en.json 은 복사하지 마세요 (새 버전의 파일을 써야 합니다)"
+        Write-Host "새 폴더에 풀고 OpenMimic 을 끈 뒤, 새 폴더의 ImportOldData.bat 을 더블클릭하면 이 폴더의 데이터·모델·설정을 가져옵니다"
         exit 1
     }
     Set-Location $Dir

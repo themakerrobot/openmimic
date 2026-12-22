@@ -67,6 +67,7 @@ def test_bundle_compares_latest_json(main_mod, monkeypatch, tmp_path, mine, late
     monkeypatch.setattr(urllib.request, "urlopen", lambda u, timeout: io.BytesIO(json.dumps({"version": latest}).encode()))
     assert main_mod.check_update()["behind"] == behind and main_mod.UPDATE["error"] == ""
     assert ("업데이트 있음" in main_mod.update_chip()) == bool(behind)
+    assert ("ImportOldData.bat" in main_mod.update_chip()) == bool(behind) and main_mod.UPDATE_CMD not in main_mod.update_chip()
 
 
 def test_bundle_trial_build_never_asks(main_mod, monkeypatch, tmp_path):
