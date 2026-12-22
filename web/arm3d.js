@@ -62,7 +62,7 @@ window.mountArm3D = async function(el, sides, views, K3){
   mat.rotation.x=-Math.PI/2; mat.position.set(MX,-0.003,0); mat.receiveShadow=true; mat.castShadow=true; floor.add(mat);
   function theme(){
     scene.background=new THREE.Color(cssv('--desk')); const dk=document.documentElement.dataset.theme==='dark';
-    desk.material.opacity=dk?0.5:0.26; key.intensity=dk?2.0:2.5; ren.toneMappingExposure=dk?0.78:0.88;
+    desk.material.opacity=dk?0.5:0.26; key.intensity=dk?2.0:2.5; ren.toneMappingExposure=dk?0.62:0.72;
     if(mat.material.map) mat.material.map.dispose(); mat.material.map=matTexture(); mat.material.needsUpdate=true; dirty=true;
   }
   theme(); window.addEventListener('themechange',theme);

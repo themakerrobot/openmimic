@@ -21,18 +21,19 @@ function toggleTheme(){ var r=document.documentElement; r.dataset.theme=r.datase
   window.dispatchEvent(new Event('themechange')); }
 </script>
 <style>
-/* 색은 뜻으로 씁니다 — 노랑(--arm)은 '누르면 팔이 움직임 · 팔이 움직이는 중' 에만, 청록(--accent)은 그 밖의 주 동작·링크.
+/* 밝은 화면도 순백을 쓰지 않습니다 — 카드 휘도 약 78%, 바탕 약 64% (오래 봐도 눈부시지 않게).
+   색은 뜻으로 씁니다 — 노랑(--arm)은 '누르면 팔이 움직임 · 팔이 움직이는 중' 에만, 청록(--accent)은 그 밖의 주 동작·링크.
    상단바와 3D 바닥(--mat)은 작업대 커팅매트 색. 새 화면도 색을 직접 적지 말고 이 토큰을 씁니다 */
 :root{
-  --bg:#e9edec; --surface:#ffffff; --surface2:#f1f4f3; --line:#d0d9d7; --line2:#a9b8b5;
-  --text:#172426; --muted:#4c5f61; --dim:#58696b;
-  --accent:#0b6373; --accent-fill:#0b6373; --on-accent:#ffffff; --accent-bg:#dcedf0;
+  --bg:#cbd3d1; --surface:#e1e6e4; --surface2:#d3dbd8; --line:#b3bfbc; --line2:#70827e;
+  --text:#142123; --muted:#394a4c; --dim:#435456;
+  --accent:#09505d; --accent-fill:#0b6373; --on-accent:#ffffff; --accent-bg:#bfd8dc;
   --arm:#ffc814; --arm-line:#c79500; --on-arm:#231b00;
-  --ok:#23702c; --ok-bg:#e1f1e2; --warn:#8a4b00; --warn-bg:#fdebd3; --bad:#b3261e; --bad-bg:#fbe4e1; --bad-fill:#c62a20;
+  --ok:#1a5523; --ok-bg:#c5dec8; --warn:#6a3800; --warn-bg:#efd6ae; --bad:#8f1c16; --bad-bg:#ecc8c3; --bad-fill:#c62a20;
   --bar:#0e4a54; --on-bar:#ffffff; --bar-muted:#bcd5d9;
-  --desk:#dbe1df; --mat:#0f525d; --mat-line:#3a8390; --mat-line2:#1f6874;
+  --desk:#b7c1be; --mat:#0f525d; --mat-line:#3a8390; --mat-line2:#1f6874;
   --log:#172426; --on-log:#d8e3e3; --shadow:0 10px 28px rgba(14,50,56,.18);
-  --s1:#0b6e80; --s2:#c4500f; --s3:#3f7d22; --s4:#7646b4; --s5:#9a6b00; --s6:#b3286b;
+  --s1:#0a5f6f; --s2:#a8430b; --s3:#356a1c; --s4:#633a9a; --s5:#7d5600; --s6:#982359;
   --bar-h:56px; --sub-h:46px;
   --mono:'IBM Plex Mono',ui-monospace,monospace;
   --sans:'IBM Plex Sans','IBM Plex Sans KR',system-ui,sans-serif;
@@ -174,6 +175,7 @@ input:disabled,select:disabled{background:var(--surface2);color:var(--dim)}
 input::placeholder{color:var(--dim)}
 input[type=checkbox]{width:17px;height:17px;vertical-align:-3px;margin:0 5px 0 0;accent-color:var(--accent-fill)}
 input[type=range]{accent-color:var(--accent-fill)}
+:root[data-theme=dark] input[type=range]{accent-color:var(--accent)}      /* 밝은 강조색이어야 브라우저가 막대를 어둡게 그립니다 */
 input[type=file]{max-width:100%}
 label.f{display:flex;flex-direction:column;gap:5px;font-size:14px;font-weight:500;color:var(--text)}
 .formgrid{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end;margin-bottom:18px}

@@ -673,6 +673,8 @@ X-VLA·MolmoAct2·pi0 계열·GR00T 등 CUDA 전용 대형 모델은 Intel PC �
   수집·추론·재생 작업은 서버가(`nav_html`), 제어 탭은 WebSocket 의 토크 상태로 켭니다. 그 밖의 주 버튼은 청록(`button.primary`), 비상 정지는 `button.estop`.
 - **밝기**: 처음엔 `prefers-color-scheme`, ☰ 메뉴에서 바꾸면 `localStorage.theme`. `<html data-theme>` 를 `css.html` 맨 앞의 스크립트가 그리기 전에 정합니다.
   바꿀 때 새로고침하지 않습니다(제어 탭은 새로고침하면 팔 연결이 풀림) — 그래프·3D 는 `themechange` 이벤트에서 다시 칠합니다.
+- **눈부심**: 밝은 화면도 순백을 쓰지 않습니다 — 카드 `--surface` 휘도 약 78%, 바탕 `--bg` 약 64%, 화면 평균 70% 아래. 색을 바꾸면
+  글자 대비 4.5:1, 입력칸 테두리·그래프 선 3:1 이상을 다시 재세요. 3D 는 `toneMappingExposure` 로 맞춥니다.
 - **제목**: 화면 제목 `h2`, 묶음 제목 `h3.sec`. 고정폭 글자는 경로·ID·로그에만 씁니다.
 - **3D**(`web/arm3d.js`, `window.mountArm3D`): 제어·데이터셋 검토·셋업 마법사·실행 화면이 같은 장면을 씁니다. 매트는 실제 치수(1 cm / 5 cm 칸)이고 윗면을
   받침 링크의 아랫면에 맞춥니다. 반사광은 코드로 만든 조명 방에서 뽑아(PMREM) 이미지 파일이 필요 없고, STL 은 35° 안쪽으로 이어진 면끼리 법선을 평균해

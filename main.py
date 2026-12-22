@@ -328,13 +328,13 @@ def token_ok(tok):
 LOGIN_PAGE = """<!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
 <style>body{background:#0e4a54;color:#172426;font-family:system-ui,sans-serif;
 display:flex;align-items:center;justify-content:center;height:100vh;margin:0}
-form{background:#fff;border-radius:10px;padding:28px;width:340px}
+form{background:#e1e6e4;border-radius:10px;padding:28px;width:340px}
 h1{font-size:24px;margin:0 0 16px}
-input{width:100%;box-sizing:border-box;background:#fff;color:#172426;border:1px solid #a9b8b5;
+input{width:100%;box-sizing:border-box;background:#e1e6e4;color:#142123;border:1px solid #70827e;
 border-radius:7px;padding:10px;font-size:16px;font-family:ui-monospace,monospace}
 button{margin-top:12px;width:100%;background:#0b6373;color:#fff;border:0;
 border-radius:7px;padding:10px;font-size:14px;cursor:pointer}
-p{color:#4c5f61;font-size:14px;line-height:1.6}</style>
+p{color:#394a4c;font-size:14px;line-height:1.6}</style>
 <form method=get action="/"><h1>OpenMimic</h1>
 <input name=token placeholder="access token" autofocus autocomplete=off>
 <button>접속</button>
@@ -3048,7 +3048,7 @@ def api_manifest():
         "name": "OpenMimic — Robot Arm Imitation Learning", "short_name": "OpenMimic",
         "start_url": "/", "scope": "/", "display": "fullscreen",
         "orientation": "landscape",
-        "background_color": "#e9edec", "theme_color": "#0e4a54",
+        "background_color": "#cbd3d1", "theme_color": "#0e4a54",
         "icons": [
             {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
             {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},

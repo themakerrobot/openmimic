@@ -281,7 +281,7 @@ async function stepDiag(s){
   if(missing.length){
     h+='<div class=stagebox style="margin-top:14px" id=wms><h3>모터 ID 세팅이 필요합니다</h3>'
       +'<p class=inst>응답하지 않는 모터: <b>'+E(missing.join(', '))+'</b>. 새 모터는 전부 ID 1 이라 한 개씩만 보드에 꽂아 ID 를 써야 합니다. '
-      +'오른쪽 3D 에서 <b style="color:'+C_CUR+'">하늘색</b> 모터가 지금 연결할 모터입니다.</p>'
+      +'오른쪽 3D 에서 <b style="color:var(--accent)">하늘색</b> 모터가 지금 연결할 모터입니다.</p>'
       +'<div id=wmsbody><button class=primary id=wmsgo>모터 ID 세팅 시작</button></div></div>';
   }
   h+='<div class=toolbar style="margin-top:14px"><button id=wre>다시 진단</button>'
@@ -389,7 +389,7 @@ async function calStart(){
   if(r.error){ alert(r.error); btns.forEach(b=>b.disabled=false); return; }
   CALIBING=true;
   $('wcal').innerHTML='<div class=stagebox><h3>범위 기록 중</h3>'
-    +'<p class=inst>각 관절을 <b>기계적 한계 양 끝까지</b> 한 번씩 천천히 움직이세요 (한 관절씩). 3D 의 모터가 모두 <b style="color:'+C_OK+'">초록</b>이 되면 저장하세요.<br>'
+    +'<p class=inst>각 관절을 <b>기계적 한계 양 끝까지</b> 한 번씩 천천히 움직이세요 (한 관절씩). 3D 의 모터가 모두 <b style="color:var(--ok)">초록</b>이 되면 저장하세요.<br>'
     +'wrist_roll 은 범위를 기록하지 않습니다 — <b>저장할 때의 자세가 0°</b> 이니 그리퍼를 똑바로 두고 저장하세요.</p>'
     +'<div id=wcerr></div><table id=wctbl></table>'
     +'<div class=toolbar style="margin-top:12px"><button class=primary id=wcsave disabled>저장</button><button id=wccancel>취소 (이전 값으로 되돌림)</button></div></div>';
