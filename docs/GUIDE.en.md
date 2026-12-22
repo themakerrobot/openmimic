@@ -34,8 +34,36 @@ No step drives the motors — everything is checked **by moving the arm by hand*
 
 > ⚡ **Power first** — do not swap the follower and leader power adapters. Check the rated voltage on the servo label or kit spec
 > (the STS3215 comes in separate 7.4 V and 12 V versions). If the voltage in the diagnose step differs from the adapter, stop there.
+> On the SO-ARM101 the leader needs its adapter too — [Arm power](#arm-power)
 
 For cameras, scan in **Robot › Ports & cameras → 3 · Cameras**; each device takes a thumbnail so you can see which camera is which before registering it.
+
+### Arm power
+
+On the SO-ARM101, plug in **both the adapter and USB-C** for every arm.
+
+| Plugged in | What turns on | What you see |
+|---|---|---|
+| USB-C only | The board's USB chip | The port shows up, the motors do not answer |
+| Adapter only | The motors | No port |
+| **Adapter + USB-C** | Both | Works |
+
+**Why the leader needs an adapter even with torque off** — torque off only stops the motor from pushing; it does not mean the servo is unpowered.
+The circuit that measures and reports the angle is inside the servo, so without servo power there is no angle to read.
+The 5V from USB-C is not connected to the servo power on the board.
+
+**Adapter voltage** — the leader always uses 7.4V servos, so it takes the **5V** adapter. The follower takes 5V for 7.4V servos and 12V for 12V servos
+([Seeed SO-ARM docs](https://wiki.seeedstudio.com/lerobot_so100m_new/)).
+
+**When motors are missing**
+
+1. Check that the arm's adapter is plugged into both the wall and the board, and that the voltage on its label is right
+2. **With the power off**, check that the 3-pin cables are fully seated, in order: board → first motor → next motor
+3. New servos may not have their IDs set yet — use **Motor ID setup** in the wizard's diagnose step
+4. On the Seeed board with a green screw terminal (Servo Driver Board for XIAO), the 2-pin header on the front needs its jumper cap when you use USB-C
+   ([Seeed board docs](https://wiki.seeedstudio.com/bus_servo_driver_board/))
+
+> ⚠️ **Do not modify the board to feed USB 5V into the servo power.** If an adapter is later plugged into such a board, its power flows back into the PC's USB port and can damage the PC and the board.
 
 ## Using each screen
 
@@ -233,6 +261,7 @@ OpenMimic watches the points where low-cost servo arms actually fail: swapped ad
 | Symptom | Check |
 |---|---|
 | No port shown | Replug USB; did you log in again after installing (`dialout` in `groups`). On Windows, check that it appears under **Ports (COM & LPT)** in Device Manager and the driver (CH340/CH343 · CP210x) |
+| The port shows up but the motors do not answer | Check that the arm's **adapter** is plugged in — on the SO-ARM101, USB-C alone does not power the motors, not even on the leader ([Arm power](#arm-power)) |
 | Windows: `'pwsh' is not recognized` | PowerShell 7 is not installed — use `powershell`, or `OpenMimic.bat` |
 | Windows: script blocked (execution policy) | Prefix it like `powershell -ExecutionPolicy Bypass -File .\openmimic.ps1 start`, or use `OpenMimic.bat` |
 | Windows: other PCs or tablets cannot connect | Allow it in the firewall prompt shown at first start — or allow Python in Settings → Privacy & security → Windows Security → Firewall |

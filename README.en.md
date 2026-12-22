@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  SO-ARM101 · ROBOTIS OMX · single / bimanual &nbsp;·&nbsp; Ubuntu · native Windows &nbsp;·&nbsp; Intel NPU · NVIDIA · Jetson Thor
+  SO-ARM101 · ROBOTIS OMX · single / bimanual &nbsp;·&nbsp; native Windows · Ubuntu &nbsp;·&nbsp; Intel NPU · NVIDIA · Jetson Thor
 </p>
 
 <p align="center">
@@ -38,19 +38,13 @@ Start OpenMimic on the PC the arms are plugged into, then open it from a laptop 
 
 ## What makes it different
 
-- **Zero commands** — finding ports, motor diagnosis, calibration, recording, training and rollout all happen on screen. The setup wizard guides you step by step.
-- **On-device · offline** — setup · collect · training · rollout all run on one PC next to the robot, and the data stays there. Once installed, no internet is needed.
-- **NPU rollout on laptops without a GPU** — trained models are converted to OpenVINO **FP16 · INT8** and run on the Intel Core Ultra **NPU**.
-  The conversion measures error against PyTorch and inference time on each device.
-- **Native Windows** — the same features as Ubuntu, without WSL. Datasets · calibration · models move between the two as they are.
-- **Single or bimanual** — SO-ARM101 and ROBOTIS OMX, one arm or two. Switching is one button.
-- **Train where you like** — your PC's Intel integrated GPU, an NVIDIA GPU or a Jetson Thor. If that takes too long, rent a Hugging Face cloud GPU (HF Jobs)
-  by the hour just for that (from $0.40/h for a T4, shown on the training screen — only then is the dataset uploaded to a private repo in your account).
-  The training screen estimates memory and time ahead for the chosen policy and batch.
-- **Safety for the arms** — a power check before starting blocks swapped adapters, and servo temperature and voltage are watched during a run with automatic stop.
-- **Good data** — actual collect rate on screen, episode review with synced cameras · 3D · joint plots, bulk delete of bad episodes, episode replay on the real arm, dataset merge · task description edit, repair of broken datasets.
-- **Real-world success rate** — press S / F during a run to compare checkpoints by success rate.
-- **한/EN · light/dark** — switch the screen language and brightness right from the ☰ menu.
+- **Runs natively on Windows** — no WSL, no virtual machine. Unzip, double-click, and setup · collect · training · rollout all work just as on Ubuntu.
+- **Zero commands** — from finding ports to autonomous runs, everything happens in the browser. The setup wizard guides you step by step.
+- **Runs on laptops without a GPU** — trained models are converted to OpenVINO FP16 · INT8 and run on the Intel **NPU**.
+- **On-device · offline** — one PC does it all and the data stays there. Only if you choose cloud GPU training is the dataset uploaded, to a private repo in your account.
+- **Single or bimanual** — SO-ARM101 and ROBOTIS OMX. Switching is one button.
+- **Safety for the arms** — catches a wrong adapter before starting, and stops automatically on overheating or voltage faults during a run.
+- **Data cleanup included** — review episodes with cameras and 3D, then delete bad ones, merge and repair datasets on screen.
 
 ## Supported
 
