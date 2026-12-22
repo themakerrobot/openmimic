@@ -3,19 +3,19 @@
 .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(420px,100%),1fr));gap:14px}
 @media(max-width:560px){.pcard canvas{width:110px}}
 .pcard{display:flex;background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden;min-height:128px}
-.pcard.on{border-color:var(--accent)}
-.pcard canvas{width:170px;height:128px;background:#0b0e12;flex:none;display:block}
+.pcard.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.pcard canvas{width:170px;height:auto;min-height:128px;object-fit:cover;background:var(--mat);flex:none;display:block}
 .pcard .pb{padding:12px 14px;flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
-.pcard h3{margin:0;font-size:16px;display:flex;gap:8px;align-items:center}
-.pcard .meta{font-size:12px;color:var(--muted)}
+.pcard h3{margin:0;font-size:18px;display:flex;gap:8px;align-items:center}
+.pcard .meta{font-size:13.5px;color:var(--muted)}
 .pcard .acts{margin-top:auto;display:flex;gap:6px;flex-wrap:wrap}
-.pcard .acts button{padding:5px 10px;font-size:12px}
+.pcard .acts button{padding:5px 11px;font-size:13.5px}
 .padd{border:1px dashed var(--line);background:transparent;align-items:center;justify-content:center;cursor:pointer;color:var(--muted)}
 .padd:hover{border-color:var(--accent);color:var(--text)}
 .pform{background:var(--surface);border:1px solid var(--accent);border-radius:10px;padding:16px 18px;margin-bottom:14px}
 </style>
 <div class=wrap>
-<p class=eyebrow>태스크별 묶음</p><h2>프로젝트</h2>
+<h2>프로젝트</h2>
 <p class=muted style="max-width:860px">프로젝트는 태스크 하나의 묶음입니다 — 데이터셋, 학습된 모델, 기본 태스크 설명, 그리고 <b>프로젝트 전용 환경</b>
 (기종·한팔/양팔·포트·캘리브레이션·카메라). 새 프로젝트를 만들면 같은 이름의 빈 환경이 생기고, 셋업 마법사에서 팔 연결부터 처음 합니다.
 프로젝트를 <b>열면</b> 그 환경으로 바뀌고, 데이터셋 · 수집 · 학습 · 실행 탭이 그 프로젝트 기준으로 보이며
@@ -66,7 +66,7 @@ function paint(v){
   });
   const u=$('unassigned');
   if(!v.unassigned.length || !v.projects.length){ u.innerHTML=''; return; }
-  u.innerHTML='<p class=eyebrow>프로젝트에 안 들어간 데이터셋</p><div class=card><table id=utbl></table></div>';
+  u.innerHTML='<h3 class=sec>프로젝트에 안 들어간 데이터셋</h3><div class=card><table id=utbl></table></div>';
   const t=$('utbl');
   t.innerHTML='<tr><th>데이터셋</th><th class=num>에피소드</th><th>프로젝트로 옮기기</th></tr>';
   v.unassigned.forEach(d=>{

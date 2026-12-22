@@ -4,21 +4,20 @@
 .rcams{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px}
 .rcams figure{margin:0;position:relative;background:#000;border-radius:8px;overflow:hidden}
 .rcams img{width:100%;display:block;aspect-ratio:4/3;object-fit:contain}
-.rcams figcaption{position:absolute;top:6px;left:10px;font-family:var(--mono);font-size:11px;color:#cfd8e3;text-shadow:0 0 4px #000;text-transform:uppercase}
-#r3d{aspect-ratio:4/3;border-radius:8px;overflow:hidden;background:#0a0d10;position:relative}
-.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:13px}
-.kv b{font-family:var(--mono);font-weight:500}
-.big{font-family:var(--mono);font-size:22px;font-weight:600}
+#r3d{aspect-ratio:4/3;border-radius:8px;overflow:hidden;position:relative}
+.rcams:has(#cams figure:nth-child(2):last-child) #r3d{grid-column:1/-1;aspect-ratio:2/1}   /* 카메라 2대면 3D 는 아래 줄 전체 */
+.rgrid .card:first-child{margin-top:0}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;font-size:14.5px}
+.kv b{font-variant-numeric:tabular-nums}
 .trial{display:flex;gap:8px;margin:10px 0 6px}
 .trial button{flex:1;font-size:15px;padding:12px 0}
-.ok-btn{border-color:var(--ok);color:var(--ok)} .ng-btn{border-color:var(--bad);color:var(--bad)}
-.jt td,.jt th{padding:3px 6px;font-size:12px} .jt td.num{font-family:var(--mono)}
+.trial .ok-btn{background:var(--ok-bg);border-color:var(--ok);color:var(--ok);font-weight:600} .trial .ng-btn{background:var(--bad-bg);border-color:var(--bad);color:var(--bad);font-weight:600}
+.jt td,.jt th{padding:4px 6px;font-size:13.5px}
 .jt tr.far td{color:var(--warn)}
-.ph{font-family:var(--mono);font-size:13px;letter-spacing:.06em}
 @media(max-width:900px){ .rgrid{grid-template-columns:1fr} }
 </style>
 <div class=wrap>
-<p class=eyebrow>자율 실행 · 실시간</p><h2>추론 실행</h2>
+<h2>추론 실행</h2>
 <div class=runbar><span class="badge b-run" id=phb>…</span><span class=mono id=jid></span>
   <span class=badge id=engb></span><span class=mono id=el></span>
   <button class=danger id=stopb onclick="stopRo()">중지</button>
@@ -28,11 +27,11 @@
 <div class=rgrid>
   <div>
     <div class=rcams><div id=cams style="display:contents"><p class=muted>카메라 대기 중…</p></div>
-      <div id=r3d style="display:none"></div></div>
+      <div id=r3d class=stage style="display:none"></div></div>
   </div>
   <div>
     <div class=card>
-      <p class=eyebrow>시도 결과</p>
+      <h3 class=sec>시도 결과</h3>
       <div class=trial><button class=ok-btn onclick="trial('success')">성공 (S)</button>
         <button class=ng-btn onclick="trial('fail')">실패 (F)</button></div>
       <div class=kv><span>이번 실행</span><b id=trun>0 / 0</b><span>이 체크포인트 누적</span><b id=tck>-</b></div>
@@ -40,7 +39,7 @@
         <a href="#" onclick="trial('undo');return false">마지막 기록 취소 (U)</a></p>
     </div>
     <div class=card style="margin-top:10px">
-      <p class=eyebrow>성능</p>
+      <h3 class=sec>성능</h3>
       <div class=kv>
         <span>제어 주기</span><b id=hz>-</b>
         <span>추론 (청크 계산)</span><b id=chunk>-</b>
@@ -51,7 +50,7 @@
       <p id=health class=badge style="display:none;margin:8px 0 0"></p>
     </div>
     <div class=card style="margin-top:10px">
-      <p class=eyebrow>관절 — 실측 / 명령</p>
+      <h3 class=sec>관절 — 실측 / 명령</h3>
       <table class=jt id=jt></table>
       <p class=muted style="margin:6px 0 0">차이가 크게 유지되면 막힘·과부하 또는 정책이 학습 범위를 벗어난 것입니다.</p>
     </div>

@@ -290,13 +290,13 @@ def index(request: Request, all: int = 0):
         empty = (f'<tr><td colspan={ncol} class=muted>이 프로젝트에 데이터셋이 없습니다 — 수집에서 수집하면 자동으로 들어옵니다. '
                  f'기존 데이터셋은 <a href="/?all=1">전체 보기</a>에서 옮기세요.</td></tr>')
     if pname:
-        head = (f'<p class=eyebrow>프로젝트 · {om.esc(pname)}</p><h2>데이터셋</h2>'
-                f'<p class=muted>{om.esc(pr["task"]) or "<i>태스크 설명 없음</i>"}'
+        head = (f'<h2>데이터셋</h2>'
+                f'<p class=muted><b>{om.esc(pname)}</b> · {om.esc(pr["task"]) or "<i>태스크 설명 없음</i>"}'
                 + (f' <span class="badge b-warn">지금 환경은 {om.esc(cur_env)}</span>' if pr["env"] and pr["env"] != cur_env else "")
                 + (' · <a href="/">이 프로젝트만 보기</a>' if show_all else ' · <a href="/?all=1">전체 보기</a>')
                 + ' · <a href="/projects">프로젝트 목록</a></p>')
     else:
-        head = ('<p class=eyebrow>전체 데이터셋</p><h2>데이터셋</h2>'
+        head = ('<h2>데이터셋</h2>'
                 '<p class=muted>프로젝트 구분 없이 모두 보는 중입니다 — <a href="/projects">프로젝트</a>를 열면 그 프로젝트 기준으로 보입니다.</p>')
     projhead = '<th>프로젝트</th>' if show_all and projects else ''
     return f"""{om.CSS}{om.nav_html('ds')}<div class=wrap>

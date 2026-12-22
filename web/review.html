@@ -1,37 +1,34 @@
 
 <style>
-.rvwrap{padding:14px 18px 30px}
+.rvwrap{padding:18px 22px 40px}
 .rvhead{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
-.rvhead h2{margin:0;font-family:var(--mono);font-size:18px}
+.rvhead h2{margin:0;font-size:24px}
 .rv{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:14px;align-items:start}
 .player{background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .pline{display:flex;gap:10px;align-items:center;padding:9px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
-.eb{font-family:var(--mono);font-size:11px;background:#e5c07b;color:#111;border-radius:4px;padding:1px 6px;font-weight:600}
+.eb{font-size:13px;background:var(--text);color:var(--surface);border-radius:4px;padding:1px 8px;font-weight:600}
 .vgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:1px;background:var(--line)}
 .vcell{position:relative;background:#000}
 .vcell video{width:100%;display:block;aspect-ratio:4/3;object-fit:contain;background:#000}
-.vcell .cl{position:absolute;top:6px;left:10px;font-family:var(--mono);font-size:11px;letter-spacing:.1em;
-  text-transform:uppercase;color:#cfd8e3;text-shadow:0 0 4px #000}
-#v3d{height:270px;position:relative;background:#0a0d10;border-top:1px solid var(--line)}
+#v3d{height:270px;position:relative}
 #v3d canvas{display:block}
-.tl{padding:10px 12px 12px;border-top:1px solid var(--line)}
-.tl .ctr{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-.tl input[type=range]{flex:1;min-width:160px;accent-color:var(--accent)}
+.tline{padding:10px 12px 12px;border-top:1px solid var(--line)}
+.tline .ctr{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.tline input[type=range]{flex:1;min-width:160px}
 .chart{margin-top:10px}
-.chart canvas{width:100%;height:140px;display:block;cursor:crosshair;background:#0d1116;border-radius:6px}
-.legend{display:flex;gap:12px;flex-wrap:wrap;font-family:var(--mono);font-size:11px;color:var(--muted);margin:0 0 4px}
+.chart canvas{width:100%;height:140px;display:block;cursor:crosshair}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--muted);margin:0 0 4px}
 .legend i{display:inline-block;width:10px;height:3px;margin-right:4px;vertical-align:middle}
 .eplist{display:flex;flex-direction:column;gap:10px;max-height:calc(100vh - 130px);overflow-y:auto;padding-right:4px}
 .epc{background:var(--surface);border:1px solid var(--line);border-radius:8px;overflow:hidden;cursor:pointer;flex:none}
 .epc.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 .epc.bad canvas{opacity:.4}
-.epc canvas{width:100%;aspect-ratio:4/3;display:block;background:#0b0e12}
-.epc .row{display:flex;gap:8px;align-items:center;padding:6px 8px;font-size:12px}
+.epc canvas{width:100%;aspect-ratio:4/3;display:block;background:#000}
+.epc .row{display:flex;gap:8px;align-items:center;padding:7px 9px;font-size:13.5px}
 @media(max-width:900px){ .rv{grid-template-columns:1fr} .eplist{max-height:none;flex-direction:row;overflow-x:auto} .epc{width:190px} }
-#rpbar{display:none;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--line);background:rgba(217,161,59,.08)}
+#rpbar{display:none;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--surface);box-shadow:inset 0 4px 0 var(--arm)}
 #rpbar .bar{flex:1;min-width:120px;height:6px;background:var(--surface2);border-radius:3px;overflow:hidden}
-#rpbar .bar i{display:block;height:100%;width:0;background:var(--warn)}
-button.estop{background:#4a2020;border-color:var(--bad);color:#ffc9c9;font-family:var(--mono);font-weight:600}
+#rpbar .bar i{display:block;height:100%;width:0;background:var(--arm)}
 </style>
 <div class=rvwrap>
 <div class=rvhead>
@@ -56,7 +53,7 @@ button.estop{background:#4a2020;border-color:var(--bad);color:#ffc9c9;font-famil
         <input type=checkbox id=epbad> 불량 (X)</label>
       <select id=rpspeed title="팔로 재생 속도 — 수집 때보다 느리게 돌려 확인할 수 있습니다">
         <option value=0.25>0.25×</option><option value=0.5 selected>0.5×</option><option value=1>1×</option></select>
-      <button id=b_replay title="이 에피소드의 명령(action)을 팔로워로 다시 보냅니다 — 수집이 제대로 됐는지 실제 팔로 확인">팔로 재생</button>
+      <button class=arm id=b_replay title="이 에피소드의 명령(action)을 팔로워로 다시 보냅니다 — 수집이 제대로 됐는지 실제 팔로 확인">팔로 재생</button>
     </div>
     <div id=rpbar>
       <b class=mono id=rpep></b><span id=rpph></span><span class=bar><i id=rpfill></i></span><span class=mono id=rpn></span>
@@ -66,8 +63,8 @@ button.estop{background:#4a2020;border-color:var(--bad);color:#ffc9c9;font-famil
       <a class=tiny id=rplog href="#">로그</a>
     </div>
     <div class=vgrid id=vgrid></div>
-    <div id=v3d style="display:none"></div>
-    <div class=tl>
+    <div id=v3d class=stage style="display:none"></div>
+    <div class=tline>
       <div class=ctr>
         <button id=b_play style="min-width:46px">&#9654;</button>
         <span class=mono id=tnow>0.0 / 0.0 s</span>
@@ -91,7 +88,7 @@ button.estop{background:#4a2020;border-color:var(--bad);color:#ffc9c9;font-famil
 @@ARM3D_JS@@@@VTHUMB_JS@@
 const $=id=>document.getElementById(id);
 const E=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const COLORS=['#5d9dd6','#e07a3f','#6cc070','#c792ea','#e5c07b','#56b6c2'];
+const COLORS=[1,2,3,4,5,6].map(k=>'var(--s'+k+')'), ink=k=>cssv('--s'+(k%6+1));   // 관절 색 — 범례는 CSS, 캔버스는 읽은 값
 async function jget(u){ const r=await fetch(u); return r.json(); }
 async function jpost(u,b){ const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})}); return r.json(); }
 const fmt=t=>{ t=Math.max(0,t||0); const m=Math.floor(t/60), s=Math.floor(t%60); return String(m).padStart(2,'0')+':'+String(s).padStart(2,'0'); };
@@ -144,7 +141,7 @@ async function select(i){
     cell.querySelector('.cl').textContent=sg.cam;
     const v=cell.querySelector('video'); v.dataset.from=sg.from; v.src=sg.url;
     v.addEventListener('loadedmetadata',()=>{ v.currentTime=vpos(v,T); });
-    v.addEventListener('error',()=>{ const m=document.createElement('p'); m.className='muted'; m.style.cssText='position:absolute;inset:auto 8px 8px 8px;margin:0;color:#e5c07b;font-size:12px';
+    v.addEventListener('error',()=>{ const m=document.createElement('p'); m.className='muted'; m.style.cssText='position:absolute;inset:auto 8px 8px 8px;margin:0;color:var(--text);font-size:13px';
       m.textContent='영상을 재생할 수 없습니다 (파일 없음 또는 브라우저가 이 코덱을 못 읽음)'; cell.appendChild(m); });
     g.appendChild(cell); VIDS.push(v);
   });
@@ -241,23 +238,24 @@ function drawBase(c){
   const pad=(hi-lo)*0.06; lo-=pad; hi+=pad;
   c.padL=40; const X=t=>c.padL+t/(DUR||1)*(W-c.padL-4), Y=v=>4+(hi-v)/(hi-lo)*(H-8);
   c.X=X; c.W=W; c.H=H;
-  g.fillStyle='#0d1116'; g.fillRect(0,0,W,H);
-  g.strokeStyle='#1f2730'; g.lineWidth=1; g.font='10px IBM Plex Mono, monospace'; g.fillStyle='#6b7785';
+  g.clearRect(0,0,W,H);
+  g.strokeStyle=cssv('--line'); g.lineWidth=1; g.font='12px IBM Plex Sans, sans-serif'; g.fillStyle=cssv('--muted');
   [hi-pad, (hi+lo)/2, lo+pad].forEach(v=>{ const y=Y(v); g.beginPath(); g.moveTo(c.padL,y); g.lineTo(W,y); g.stroke(); g.fillText(v.toFixed(0),2,y+3); });
   const line=(m,ix,col,dash,alpha)=>{
     g.beginPath(); g.setLineDash(dash); g.globalAlpha=alpha; g.strokeStyle=col; g.lineWidth=dash.length?1:1.5;
     DATA.t.forEach((t,k)=>{ const x=X(t), y=Y(m[k][ix]); if(k) g.lineTo(x,y); else g.moveTo(x,y); });
     g.stroke(); g.setLineDash([]); g.globalAlpha=1;
   };
-  c.gr.idx.forEach((ix,n)=>{ if(act) line(DATA.action,ix,COLORS[n%6],[4,3],0.55); line(DATA.state,ix,COLORS[n%6],[],1); });
+  c.gr.idx.forEach((ix,n)=>{ if(act) line(DATA.action,ix,ink(n),[4,3],0.55); line(DATA.state,ix,ink(n),[],1); });
   drawCursor(c);
 }
+window.addEventListener('themechange',()=>CH.forEach(drawBase));
 function drawCursor(c){
   if(!c.base.width) return;
   const g=c.cv.getContext('2d'), dpr=window.devicePixelRatio||1;
-  g.setTransform(1,0,0,1,0,0); g.drawImage(c.base,0,0);
+  g.setTransform(1,0,0,1,0,0); g.clearRect(0,0,c.cv.width,c.cv.height); g.drawImage(c.base,0,0);
   g.scale(dpr,dpr); const x=c.X(T);
-  g.strokeStyle='#ffffff'; g.globalAlpha=0.85; g.lineWidth=1; g.beginPath(); g.moveTo(x,0); g.lineTo(x,c.H); g.stroke(); g.globalAlpha=1;
+  g.strokeStyle=cssv('--text'); g.globalAlpha=0.85; g.lineWidth=1; g.beginPath(); g.moveTo(x,0); g.lineTo(x,c.H); g.stroke(); g.globalAlpha=1;
   g.setTransform(1,0,0,1,0,0);
 }
 

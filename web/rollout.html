@@ -1,5 +1,6 @@
 @@CSS@@@@nav_html@@<div class=wrap>
-    <p class=eyebrow>자율 실행 · @@kind_label@@ · @@robot_line@@</p><h2>실행</h2>
+    <h2>실행</h2>
+    <p class=muted>@@kind_label@@ · @@robot_line@@</p>
     @@busywarn@@@@empty@@@@projline@@
     <div class=card>
     <div class=formgrid>
@@ -10,14 +11,14 @@
       <label class=f>실행 시간(초, 0=무한) <input id=dur value=60 size=6></label>
       <label class=f style="flex:1;min-width:260px">태스크 설명
         <input id=task value="@@task_value@@"></label>
-      <button class=primary onclick="startRo()" @@start_disabled@@>추론 시작</button>
     </div>
     <div id=fitinfo style="margin-top:8px"></div>
     <div id=ovinfo style="margin-top:8px"></div>
-    <p class=muted>시작 즉시 팔이 움직입니다 — 팔 주변을 비우고, 물체를 시연 위치에 놓으세요.
-    카메라 배치는 학습 데이터 수집 때와 동일해야 합니다.</p>
-    <p class=muted style="margin-top:4px">체크포인트 삭제·내보내기·OpenVINO 변환은 <a href="/models">모델</a> 탭에서 합니다.</p>
-    </div>@@recent_html@@</div>
+    <div class=formfoot><button class="arm big" onclick="startRo()" @@start_disabled@@>추론 시작</button>
+    <p class=muted><b>시작 즉시 팔이 움직입니다</b> — 팔 주변을 비우고, 물체를 시연 위치에 놓으세요.
+    카메라 배치는 학습 데이터 수집 때와 동일해야 합니다.</p></div>
+    </div>
+    <p class=muted>체크포인트 삭제·내보내기·OpenVINO 변환은 <a href="/models">모델</a> 탭에서 합니다.</p>@@recent_html@@</div>
     <script>
     @@OV_JS@@
     const ENG=document.getElementById('engine'), PREC=document.getElementById('prec');

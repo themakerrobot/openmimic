@@ -149,7 +149,7 @@ def rollout_page(job: str = "", ckpt: str = ""):
         f'<td class=num>{sum(1 for x in trials.get(job_ckpt_rel(j), []) if x.get("job") == j["id"] and x["result"] == "success")}'
         f' / {sum(1 for x in trials.get(job_ckpt_rel(j), []) if x.get("job") == j["id"])}</td></tr>'
         for j in recent)
-    recent_html = (f'<p class=eyebrow style="margin-top:22px">최근 실행</p><div class=card><table>'
+    recent_html = (f'<h3 class=sec style="margin-top:22px">최근 실행</h3><div class=card><table>'
                    f'<tr><th>작업</th><th>체크포인트</th><th>엔진</th><th class=num>성공 / 시도</th></tr>{recent_html}</table></div>'
                    if recent else "")
     ovd = om.ov_devices()

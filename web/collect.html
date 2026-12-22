@@ -1,5 +1,6 @@
 @@CSS@@@@nav_html@@<div class=wrap>
-    <p class=eyebrow>원격조작 녹화 · @@kind_label@@ · @@robot_line@@</p><h2>수집</h2>
+    <h2>수집</h2>
+    <p class=muted>@@kind_label@@ · @@robot_line@@</p>
     @@busywarn@@@@projline@@
     <div class=card>
     <div class=formgrid>
@@ -17,16 +18,16 @@
       <label class=f title="0 이면 매번 녹화 시작을 누릅니다. 0 보다 크면 에피소드를 저장(또는 버림)한 뒤 이 시간 동안 대기하며 물체·자세를 되돌리고, 다음 녹화를 자동으로 시작합니다">리셋 시간(초, 0 은 직접 시작) <input id=rst value=0 size=4></label>
       <label class=f style="flex:1;min-width:260px">태스크 설명
         <input id=task value="@@task0@@"></label>
-      <button class=primary id=bstart onclick="startRec(this)" @@start_disabled@@>수집 시작</button>
     </div>
     <p><label title="끄면 에피소드마다 카메라 프레임을 PNG 로 쓴 뒤 저장할 때 한꺼번에 압축합니다 (카메라 3대 30초 에피소드면 수십 초 대기)">
       <input type=checkbox id=stream @@stream_checked@@>
       <b>녹화하면서 바로 영상 압축</b> — 에피소드 저장이 거의 바로 끝납니다. CPU 가 못 따라가 프레임이 빠지면 그 에피소드는 저장하지 않고 버립니다</label></p>
+    <div class=formfoot><button class="arm big" id=bstart onclick="startRec(this)" @@start_disabled@@>수집 시작</button>
     <p class=muted><b>자동으로 녹화되지 않습니다.</b> 시작하면 <b>대기</b> 상태로 들어가고,
     그 화면에서 <b>녹화 시작</b>을 눌러야 그때부터 기록됩니다. 한 에피소드를 끝낼 때마다 다시 대기로 돌아옵니다.<br>
     목표 에피소드 수는 진행률 표시용입니다 — 도달해도 멈추지 않으니 <b>수집 끝내기</b>로 마치세요.
     에피소드 최대(초)가 지나면 자동으로 저장 단계로 넘어갑니다.<br>
-    카메라: <span class=mono>@@cam_list@@</span></p>
+    카메라: <span class=mono>@@cam_list@@</span></p></div>
     </div></div>
     <script>
     const RESUME=@@resume@@;

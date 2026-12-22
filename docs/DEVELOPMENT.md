@@ -665,6 +665,19 @@ X-VLA·MolmoAct2·pi0 계열·GR00T 등 CUDA 전용 대형 모델은 Intel PC �
 - **모바일**(820px 이하): 넓은 표는 카드 안에서만 가로로 밀리고(`.card{overflow-x:auto}`), 긴 경고 배지(`p.badge`)는 줄바꿈합니다.
   상단바 오른쪽은 프로젝트 칩 · ☰ 메뉴(와 뜰 때만 포트 미설정 · ● 작업)뿐입니다. 390px 폭에서 전 화면 가로 넘침 0 을 확인했습니다.
 
+## 화면 색과 3D
+
+색은 `web/css.html` 의 `:root` 토큰으로만 씁니다. 페이지·JS 에 색을 직접 적으면 어두운 화면에서 깨집니다. 캔버스·그래프는 `cssv('--s1')` 로 읽습니다.
+
+- **노랑(`--arm`, `button.arm`)** 은 누르면 팔에 토크가 들어가거나 팔이 움직이는 버튼과, 팔이 움직이는 중 표시(`.appbar.armlive`)에만 씁니다.
+  수집·추론·재생 작업은 서버가(`nav_html`), 제어 탭은 WebSocket 의 토크 상태로 켭니다. 그 밖의 주 버튼은 청록(`button.primary`), 비상 정지는 `button.estop`.
+- **밝기**: 처음엔 `prefers-color-scheme`, ☰ 메뉴에서 바꾸면 `localStorage.theme`. `<html data-theme>` 를 `css.html` 맨 앞의 스크립트가 그리기 전에 정합니다.
+  바꿀 때 새로고침하지 않습니다(제어 탭은 새로고침하면 팔 연결이 풀림) — 그래프·3D 는 `themechange` 이벤트에서 다시 칠합니다.
+- **제목**: 화면 제목 `h2`, 묶음 제목 `h3.sec`. 고정폭 글자는 경로·ID·로그에만 씁니다.
+- **3D**(`web/arm3d.js`, `window.mountArm3D`): 제어·데이터셋 검토·셋업 마법사·실행 화면이 같은 장면을 씁니다. 매트는 실제 치수(1 cm / 5 cm 칸)이고 윗면을
+  받침 링크의 아랫면에 맞춥니다. 반사광은 코드로 만든 조명 방에서 뽑아(PMREM) 이미지 파일이 필요 없고, STL 은 35° 안쪽으로 이어진 면끼리 법선을 평균해
+  곡면만 매끈하게 합니다. 그림자까지 매 프레임 그리면 무거우므로 관절값·시점·색·크기가 바뀐 때만 그립니다. 같은 STL(서보)은 한 번만 받아 같이 씁니다.
+
 ## 화면 파일 (`web/`)
 
 화면의 큰 HTML·CSS·JS 는 `web/` 아래 파일이고, 파이썬은 값만 넣습니다 — `WEB.render("train.html", ds_opts=..., pol=...)`.
@@ -727,7 +740,7 @@ X-VLA·MolmoAct2·pi0 계열·GR00T 등 CUDA 전용 대형 모델은 Intel PC �
 - **사용자 글 보호**: HTML 의 `value="…"` 속성과 `<textarea>` 내용, JSON 의 `task`·`tasks`·`default_task`·`config`·`note(s)`·`memo`·`desc(ription)`
   키 아래 값은 바꾸지 않습니다(`I18N_KEEP_KEYS`). 영어 화면에서 불러와 그대로 저장해도 한국어 태스크 설명이 망가지지 않습니다.
 - **짧은 낱말**: 탭 이름·작업 상태·페이지 제목·표 머리·입력칸 이름표·작은 제목·시작하기 단계 이름·탭 링크
-  (`<span class=tl>` · `<span class=jobk>` · `<h2>` · `<th>` · `<label class=f>` · `<p class=eyebrow>` · `<b class=gsname>` · `<a …>`)이
+  (`<span class=tl>` · `<span class=jobk>` · `<h2>` · `<th>` · `<label class=f>` · `<h3 class=sec>` · `<b class=gsname>` · `<a …>`)이
   `NAV_EN` 의 낱말과 **통째로 같을 때만** 그 자리를 바꿉니다. 사전에는 한 낱말짜리 키를 새로 넣지 않습니다.
   예전부터 있는 한 글자 키(`대` `분` `초` `회` `예` `의`)는 앞뒤에 한글이 붙어 있으면 바꾸지 않습니다(`2대`·`3분` 만 — `그대로`·`초기화` 는 그대로).
   `수집`·`실행` 같은 낱말을 사전에 넣으면 번역이 빠진 문장 속 낱말까지 바뀌기 때문입니다.

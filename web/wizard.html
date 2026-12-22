@@ -3,45 +3,44 @@
 .wgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;margin-bottom:16px}
 .wcard{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:8px}
 .wcard.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
-.wcard h3{margin:0;font-family:var(--mono);font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
-.wrow{display:flex;gap:8px;align-items:center;font-size:12.5px;flex-wrap:wrap}
-.wrow .k{width:74px;color:var(--muted);font-family:var(--mono);font-size:11.5px}
+.wcard h3{margin:0;font-size:17px;font-weight:600}
+.wrow{display:flex;gap:8px;align-items:center;font-size:14px;flex-wrap:wrap}
+.wrow .k{width:78px;color:var(--muted)}
 .modebar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 14px}
-.modebar .tiny,.wpanel .tiny{font-size:11px;color:var(--dim);font-family:var(--mono)}
 .stepper{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0 0 14px}
-.stepper .st{display:flex;gap:7px;align-items:center;padding:6px 10px;border-radius:8px;cursor:pointer;color:var(--muted);font-size:13px}
-.stepper .st.cur{background:var(--surface2);color:var(--text)}
-.stepper .st i{font-style:normal;width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;
-  font-size:12px;background:var(--surface2);border:1px solid var(--line)}
-.stepper .st.done i{background:#2e7d4f;border-color:#2e7d4f;color:#fff}
-.stepper .st.cur i{background:var(--accent-dim);border-color:var(--accent);color:#fff}
-.stepper .sep{width:22px;height:1px;background:var(--line)}
+.stepper .st{display:flex;gap:7px;align-items:center;padding:6px 10px;border-radius:8px;cursor:pointer;color:var(--muted);font-size:15px}
+.stepper .st.cur{color:var(--text);font-weight:600}
+.stepper .st i{font-style:normal;width:27px;height:27px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;
+  font-size:13.5px;font-weight:600;border:1.5px solid var(--line2)}
+.stepper .st.done i{background:var(--ok-bg);border-color:transparent;color:var(--ok)}
+.stepper .st.cur i{background:var(--accent-fill);border-color:var(--accent-fill);color:var(--on-accent)}
+.stepper .sep{width:22px;height:1px;background:var(--line2)}
 .wbody{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
 .wbody.one{grid-template-columns:1fr}
-.wpanel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
-.wpanel .note{border-left:3px solid var(--accent);background:rgba(93,157,214,.08);padding:9px 12px;border-radius:0 6px 6px 0;margin:0 0 12px;line-height:1.7}
-.wpanel .note.ok{border-color:var(--ok);background:rgba(76,175,110,.08)}
-.wpanel .note.bad{border-color:var(--bad);background:rgba(201,96,96,.08)}
-.wpanel .note.warn{border-color:var(--warn);background:rgba(217,161,59,.08)}
+.wpanel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px 18px;min-width:0;overflow-x:auto;overflow-wrap:anywhere}
+.wpanel .note{background:var(--accent-bg);padding:11px 14px;border-radius:7px;margin:0 0 12px;line-height:1.7}
+.wpanel .note.ok{background:var(--ok-bg)}
+.wpanel .note.bad{background:var(--bad-bg)}
+.wpanel .note.warn{background:var(--warn-bg)}
 .wpanel details{margin:6px 0 10px}
-.wpanel summary{cursor:pointer;color:var(--muted);font-size:13px}
 .stagebox{background:var(--surface2);border:1px solid var(--accent);border-radius:10px;padding:14px 16px}
 .stagebox h3{margin:0 0 6px;font-size:15px}
 .stagebox .inst{color:var(--muted);margin:0 0 12px;line-height:1.7}
-#w3d{height:420px;background:#0a0d10;border:1px solid var(--line);border-radius:10px;position:relative;overflow:hidden}
+#w3d{height:420px;border-radius:10px;position:relative;overflow:hidden}
 #w3d canvas{display:block}
-.legend{position:absolute;left:10px;bottom:8px;display:flex;gap:10px;font-size:11.5px;color:var(--muted);pointer-events:none}
+.legend{position:absolute;left:10px;bottom:10px;right:10px;width:fit-content;display:flex;flex-wrap:wrap;gap:3px 14px;font-size:13px;pointer-events:none;
+  background:var(--surface);border-radius:6px;padding:4px 11px}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
 .tbar{height:8px;background:var(--surface2);border-radius:4px;overflow:hidden;min-width:120px}
 .tbar i{display:block;height:100%;background:var(--warn);width:0}
-dl.dev{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0 0 12px;font-size:12.5px}
-dl.dev dt{color:var(--muted);font-family:var(--mono);font-size:11.5px}
-dl.dev dd{margin:0;font-family:var(--mono);word-break:break-all}
-tr.best td{background:rgba(76,175,110,.10)}
-@media(max-width:900px){ .wbody{grid-template-columns:1fr} }
+dl.dev{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0 0 12px;font-size:14px}
+dl.dev dt{color:var(--muted)}
+dl.dev dd{margin:0;font-family:var(--mono);font-size:13px;word-break:break-all}
+tr.best td{background:var(--ok-bg)}
+@media(max-width:900px){ .wbody,.wbody.one{grid-template-columns:minmax(0,1fr)} }
 </style>
 <div class=wrap>
-<p class=eyebrow>처음 설정</p><h2>셋업 마법사</h2>
+<h2>셋업 마법사</h2>
 <p class=muted style="max-width:900px">팔(보드) 하나씩 <b>포트 찾기 → 진단 → 캘리브레이션 → 확인</b> 순서로 안내합니다.
 모터를 구동하는 단계는 없습니다 — 손으로 움직여서 확인합니다. 카메라는 <a href="/setup#cameras">포트·카메라</a> 탭에서 합니다.</p>
 <div class=modebar id=modebar></div>
@@ -251,7 +250,7 @@ async function assign(dev,btn){
 /* ---------- ② 진단 ---------- */
 async function stepDiag(s){
   if(!s.port_ok){ $('wstep').innerHTML='<div class=wpanel><p class="note bad">포트가 지정되지 않았거나 연결돼 있지 않습니다.</p><button class=primary id=wback>포트 찾기로</button></div>'; $('wback').onclick=()=>go('port'); return; }
-  $('wstep').innerHTML='<div class=wbody><div class=wpanel><p class=muted>진단 중… 서보에 아무것도 쓰지 않습니다 (몇 초)</p></div><div id=w3d></div></div>';
+  $('wstep').innerHTML='<div class=wbody><div class=wpanel><p class=muted>진단 중… 서보에 아무것도 쓰지 않습니다 (몇 초)</p></div><div id=w3d class=stage></div></div>';
   mount3D(W.kind3d.motor_mat?[[C_OK,'정상'],[C_WARN,'주의'],[C_BAD,'불량·응답 없음']]:null);   // 모터 색 표시는 서보 메시가 따로 있는 기종만
   const key=slotKey();
   let r; try{ r=await jpost('/api/setup/armcheck/start',{port:s.port, role:SLOT.role, sweep:false}); }catch(e){ r={error:String(e)}; }
@@ -278,7 +277,7 @@ async function stepDiag(s){
       +'<td class=num>'+(m.temp_c==null?'-':m.temp_c+'°')+'</td><td class=num>'+(m.noise_ticks==null?'-':m.noise_ticks)+'</td>'
       +'<td>'+badge(m.model==null?'응답 없음':({OK:'정상',INFO:'정상',WARN:'주의',FAIL:'불량'})[m.level], m.level==='FAIL'||m.model==null?'b-bad':m.level==='WARN'?'b-warn':'')+'</td></tr>'; });
   tbl+='</table>'+rep.findings.filter(f=>f.level==='WARN'||f.level==='FAIL').map(f=>'<p style="margin:5px 0">'+badge(f.level,f.level==='FAIL'?'b-bad':'b-warn')+' <span class=mono>'+E(f.joint||'팔 전체')+'</span> · '+E(f.message)+'</p>').join('');
-  h+=happy?'<details><summary>모터별 자세히</summary>'+tbl+'</details>':tbl;
+  h+=happy?'<details class=more><summary>모터별 자세히</summary>'+tbl+'</details>':tbl;
   if(missing.length){
     h+='<div class=stagebox style="margin-top:14px" id=wms><h3>모터 ID 세팅이 필요합니다</h3>'
       +'<p class=inst>응답하지 않는 모터: <b>'+E(missing.join(', '))+'</b>. 새 모터는 전부 ID 1 이라 한 개씩만 보드에 꽂아 ID 를 써야 합니다. '
@@ -368,7 +367,7 @@ function stepCalib(s){
   }
   h+='<div class=toolbar>'+btns+'</div><div id=wcal style="margin-top:14px"></div>'
     +'<p class=tiny style="margin-top:10px">예전 화면이 편하면 <a href="'+E(link)+'">캘리브레이션 탭에서 하기</a> — 저장하면 이 마법사로 돌아옵니다.</p>'
-    +'</div><div id=w3d></div></div>';
+    +'</div><div id=w3d class=stage></div></div>';
   $('wstep').innerHTML=h;
   if($('wnext')) $('wnext').onclick=()=>go('verify');
   if($('wnew')) $('wnew').onclick=calStart;
@@ -449,7 +448,7 @@ async function stepVerify(s){
     +'<div class=toolbar style="margin-top:14px"><button class=primary id=wok disabled title="관절값이 들어와야 누를 수 있습니다">일치함 — 완료</button>'
     +'<button id=wcal>다시 캘리브레이션</button></div>'
     +'<p class=tiny style="margin-top:8px">읽기만 합니다. 방향이 반대거나 각도가 어긋나면 다른 팔의 캘리브레이션 파일이거나 캘리브 때 자세가 틀린 것입니다.</p>'
-    +'</div><div id=w3d><p class=muted style="padding:14px">3D 불러오는 중…</p></div></div>';
+    +'</div><div id=w3d class=stage><p class=muted style="padding:14px">3D 불러오는 중…</p></div></div>';
   $('wcal').onclick=()=>go('calib');
   $('wok').onclick=async()=>{ const r=await jpost('/api/wizard/verified',{side:SLOT.side,role:SLOT.role}); if(r.error){ alert(r.error); return; } W=r; stopTimers(); STEP=null; ARM=null; paintOver(); paintAfter();
     const nx=W.slots.find(x=>{ const d=doneOf(x); return !(d.port&&d.calib&&d.verify); });

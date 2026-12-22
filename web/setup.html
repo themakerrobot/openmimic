@@ -2,29 +2,27 @@
 <style>
 .armcard{background:var(--surface);border:1px solid var(--line);border-radius:10px;
   padding:16px 18px;margin-bottom:14px}
-.armcard h3{margin:0 0 12px;font-family:var(--mono);font-size:12px;letter-spacing:.16em;
-  text-transform:uppercase;color:var(--accent)}
+.armcard h3{margin:0 0 12px;font-size:16px;font-weight:600}
 .slot{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
-.slot .role{font-family:var(--mono);font-size:12px;width:74px;color:var(--muted)}
+.slot .role{font-size:14.5px;width:74px;font-weight:500}
 .slot input.port{flex:1;min-width:240px;font-family:var(--mono);font-size:12.5px}
 .slot input.cid{width:130px;font-family:var(--mono);font-size:12.5px}
-.tiny{font-size:11px;color:var(--dim);font-family:var(--mono)}
 .camthumb{width:160px;height:120px;object-fit:cover;background:#000;border-radius:6px;display:block;
   border:1px solid var(--line)}
-.camthumb.noimg{display:flex;align-items:center;justify-content:center;color:var(--dim);
-  font-family:var(--mono);font-size:11px}
-.stagebox{background:var(--surface);border:1px solid var(--accent);border-radius:10px;padding:16px 18px}
+.camthumb.noimg{display:flex;align-items:center;justify-content:center;color:#c8d2d3;
+  font-size:13px}
+.stagebox{background:var(--surface);border:2px solid var(--accent);border-radius:10px;padding:16px 18px}
 .stagebox h3{margin:0 0 6px;font-size:15px}
 .stagebox .inst{color:var(--muted);margin:0 0 12px;line-height:1.7}
 </style>
 <div class=wrap>
-<p class=eyebrow>하드웨어 설정</p><h2>포트·카메라</h2>
+<h2>포트·카메라</h2>
 <div id=busywarn></div>
 <div class="card needcard wizcard"><div class=needtxt><b>처음이거나 팔을 새로 연결했다면 — 셋업 마법사</b>
   <span class=muted>포트 찾기 → 진단 → 캘리브레이션 → 3D 확인을 팔 하나씩 안내합니다. 이 화면은 카메라 등록과 세부 설정용입니다.</span></div>
   <a class="btnlink primary" href="/setup/wizard">셋업 마법사 시작</a></div>
 
-<p class=eyebrow>1 · 기종 · 모드</p>
+<h3 class=sec>1 · 기종 · 모드</h3>
 <div class=toolbar>
   <span class=muted>기종</span>
   <button id=r_so101 onclick="setRobot('so101')">SO-ARM101</button>
@@ -36,7 +34,7 @@
 </div>
 <div id=arms></div>
 
-<p class=eyebrow>2 · USB 시리얼 포트</p>
+<h3 class=sec>2 · USB 시리얼 포트</h3>
 <div class=card>
   <div class=toolbar>
     <button onclick="withBusy(this,loadPorts)">다시 스캔</button>
@@ -89,7 +87,7 @@
   <div id=acbox></div>
 </div></details>
 
-<p class=eyebrow id=cameras>3 · 카메라</p>
+<h3 class=sec id=cameras>3 · 카메라</h3>
 <div class=card>
   <div class=toolbar>
     <button onclick="withBusy(this,loadCams)">카메라 스캔</button>
@@ -97,7 +95,7 @@
   </div>
   <table id=camtbl></table>
   <div style="margin-top:16px">
-    <p class=eyebrow>등록된 카메라</p>
+    <h3 class=sec>등록된 카메라</h3>
     <table id=curcamtbl></table>
     <details class=more style="margin-top:8px"><summary>자세히 — 장치 경로 · 양팔 카메라 이름</summary>
     <p class=muted style="margin-top:6px">스캔은 카메라 수에 따라 몇 초 걸리고, 제어·수집 중에는 막힙니다.
@@ -108,7 +106,7 @@
   </div>
 </div>
 
-<p class=eyebrow>4 · 기타</p>
+<h3 class=sec>4 · 기타</h3>
 <div class=card>
   <div class=formgrid>
     <label class=f>초당 프레임 (fps) <input id=fps size=5></label>
@@ -630,7 +628,7 @@ function acPaint(st){
       set('acd_'+j, l.deg.toFixed(1)); set('acj_'+j, l.jumps); set('acf_'+j, l.fails);
     });
     const part=document.getElementById('acpart');
-    if(part && rep) part.innerHTML='<p class=eyebrow style="margin-top:14px">기본 점검 결과 (쓸기 전)</p>'+pw+acTable(rep,true)+acFindings(rep);
+    if(part && rep) part.innerHTML='<h3 class=sec style="margin-top:14px">기본 점검 결과 (쓸기 전)</h3>'+pw+acTable(rep,true)+acFindings(rep);
     acTimer=setTimeout(acLoad,300);
     return;
   }
@@ -768,7 +766,7 @@ function renderCurCams(){
 
 /* ---------- 캘리브레이션 상태 ---------- */
 function renderCalib(cal){
-  let h='<p class=eyebrow>캘리브레이션 파일</p>';
+  let h='<h3 class=sec>캘리브레이션 파일</h3>';
   Object.keys(cal).forEach(side=>{
     Object.keys(cal[side]).forEach(role=>{
       const c=cal[side][role];

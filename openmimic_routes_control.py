@@ -25,17 +25,17 @@ def control_page():
     busy = om.robot_busy(control=False)
     if busy:
         return f"""{om.CSS}{om.nav_html('ct')}<div class=wrap>
-        <p class=eyebrow>수동 제어</p><h2>제어</h2>
+        <h2>제어</h2>
         {om.busy_warn_html(busy, "수동 제어를 쓸", scope="control")}</div>"""
     if not om.ports_configured():
         return f"""{om.CSS}{om.nav_html('ct')}<div class=wrap>
-        <p class=eyebrow>수동 제어</p><h2>제어</h2>
+        <h2>제어</h2>
         {om.setup_needed_html()}</div>"""
     missing = [f"{sd} {role}" if om.BIMANUAL else role
                for sd, roles in om.calib_status().items() for role, c in roles.items() if not c["ok"]]
     if missing:
         return f"""{om.CSS}{om.nav_html('ct')}<div class=wrap>
-        <p class=eyebrow>수동 제어</p><h2>제어</h2>
+        <h2>제어</h2>
         {om.need_html("먼저 캘리브레이션을 하세요", f"캘리브레이션 파일이 없는 팔이 있습니다 ({om.esc(', '.join(missing))}) — "
                    "셋업 마법사에서 이어서 하면 됩니다.", "/setup/wizard", "셋업 마법사로")}</div>"""
     cam_panels = "".join(
@@ -56,6 +56,8 @@ def control_page():
         "control.html",
         CSS=om.CSS,
         nav_html=om.nav_html('ct'),
+        IMPORTMAP_HTML=om.IMPORTMAP_HTML,
+        ARM3D_JS=om.ARM3D_JS,
         arm_panels=arm_panels,
         MAX_STEP_DEG=om.MAX_STEP_DEG,
         cam_panels=cam_panels,

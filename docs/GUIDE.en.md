@@ -49,9 +49,12 @@ The four main tabs at the top follow the work order: **Robot · Data · Training
 | Rollout | — |
 
 - Each list row shows one button (e.g. **Run** on a model); the rest, such as download, export and delete, are in the **⋯** menu at the end of the row
-- Rarely used settings and long explanations are folded under **▸**
+- Rarely used settings and long explanations are folded under **›**
+- **Yellow buttons** (start recording, start rollout, replay on the arm, torque ON, leader follow ON) energize or move the arm when pressed. A yellow strip also stays on top of the bar meanwhile
+- Screen brightness follows the device setting; **☰ menu → Light / dark screen** changes it and this browser remembers it
+- The mat under the 3D arm is to scale — small squares 1 cm, bold squares 5 cm
 - The top right has only the open **project** chip (robot model and single/bimanual; click for the project list) and the **☰ menu**
-  (job list · 한국어/English · fullscreen). **Port not set** appears when ports are empty, and **● job name** (click for its log) while a job such as collection or training runs.
+  (job list · 한국어/English · light/dark screen · fullscreen). **Port not set** appears when ports are empty, and **● job name** (click for its log) while a job such as collection or training runs.
   **Update available** appears when a new version is out — click it for the update command ([INSTALL.md](INSTALL.md#이미-설치된-기기-업데이트), Korean)
 - If something has to be done first (e.g. no port set, no dataset), the start button on that screen is disabled and a **large button shows where to go**
 

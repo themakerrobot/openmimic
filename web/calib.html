@@ -2,21 +2,21 @@
 <style>
 .devgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-bottom:18px}
 .dev{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
-.dev h3{margin:0 0 6px;font-family:var(--mono);font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
-.dev .p{font-family:var(--mono);font-size:11px;color:var(--dim);word-break:break-all;margin-bottom:10px}
-.stagebox{background:var(--surface);border:1px solid var(--accent);border-radius:10px;padding:18px 20px;margin-bottom:18px}
+.dev h3{margin:0 0 4px;font-size:17px;font-weight:600}
+.dev .p{font-family:var(--mono);font-size:12.5px;color:var(--dim);word-break:break-all;margin-bottom:10px}
+.stagebox{background:var(--surface);border:2px solid var(--accent);border-radius:10px;padding:18px 20px;margin-bottom:18px}
 .stagebox h3{margin:0 0 6px;font-size:16px}
 .stagebox .inst{color:var(--muted);margin:0 0 14px;line-height:1.7}
 .bar{height:6px;background:var(--surface2);border-radius:3px;overflow:hidden;min-width:120px}
 .bar i{display:block;height:100%;background:var(--accent)}
 .bar.ok i{background:var(--ok)} .bar.warn i{background:var(--warn)} .bar.bad i{background:var(--bad)}
 td.mono{font-variant-numeric:tabular-nums}
-.stepdots{display:flex;gap:6px;align-items:center;font-family:var(--mono);font-size:11px;color:var(--dim);margin-bottom:14px}
+.stepdots{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--dim);margin-bottom:14px}
 .stepdots b{color:var(--text)}
 .stepdots span.on{color:var(--accent)}
 </style>
 <div class=wrap>
-<p class=eyebrow>모터 캘리브레이션</p><h2>캘리브레이션</h2>
+<h2>캘리브레이션</h2>
 <div id=busywarn></div>
 <div id=picker></div>
 <div id=stage></div>

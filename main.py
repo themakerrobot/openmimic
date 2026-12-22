@@ -326,15 +326,15 @@ def token_ok(tok):
 
 
 LOGIN_PAGE = """<!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
-<style>body{background:#0f1216;color:#e6ebf1;font-family:system-ui,sans-serif;
+<style>body{background:#0e4a54;color:#172426;font-family:system-ui,sans-serif;
 display:flex;align-items:center;justify-content:center;height:100vh;margin:0}
-form{background:#161b21;border:1px solid #28303a;border-radius:10px;padding:26px;width:320px}
-h1{font-size:15px;letter-spacing:.14em;margin:0 0 16px;font-family:ui-monospace,monospace}
-input{width:100%;box-sizing:border-box;background:#0f1216;color:#e6ebf1;border:1px solid #28303a;
+form{background:#fff;border-radius:10px;padding:28px;width:340px}
+h1{font-size:24px;margin:0 0 16px}
+input{width:100%;box-sizing:border-box;background:#fff;color:#172426;border:1px solid #a9b8b5;
 border-radius:7px;padding:10px;font-size:16px;font-family:ui-monospace,monospace}
-button{margin-top:12px;width:100%;background:#2c4257;color:#dceafe;border:1px solid #5d9dd6;
+button{margin-top:12px;width:100%;background:#0b6373;color:#fff;border:0;
 border-radius:7px;padding:10px;font-size:14px;cursor:pointer}
-p{color:#8b98a7;font-size:12px;line-height:1.6}</style>
+p{color:#4c5f61;font-size:14px;line-height:1.6}</style>
 <form method=get action="/"><h1>OpenMimic</h1>
 <input name=token placeholder="access token" autofocus autocomplete=off>
 <button>접속</button>
@@ -567,9 +567,9 @@ NAV_EN = {"셋업": "Setup", "캘리브레이션": "Calibration", "제어": "Con
           "데이터": "Data", "포트·카메라": "Ports & cameras", "새 학습": "New training", "셋업 마법사": "Setup wizard",
           "끝남": "Done", "실행 중": "Running", "전체화면": "Fullscreen", "현재값": "Current",
           "재생": "Replay", "데이터셋 편집": "Dataset edit", "회전": "Rotation"}
-_NAV_RE = re.compile(r'(<span class=(?:tl|jobk)[^>]*>|<h2>|<b class=gsname>|<th[^>]*>|<p class=eyebrow>|<label class=f>'
+_NAV_RE = re.compile(r'(<span class=(?:tl|jobk)[^>]*>|<h2>|<b class=gsname>|<th[^>]*>|<h3 class=sec>|<label class=f>'
                      r'|<a class=btnlink [^>]*>|<a href="/[^"]*">)'
-                     r'([^<]+?)( ?</span>| ?</h2>| ?</b>| ?</th>| ?</p>| <| ?</a>)')
+                     r'([^<]+?)( ?</span>| ?</h2>| ?</b>| ?</th>| ?</h3>| <| ?</a>)')
 
 
 def to_en_html(text):
@@ -990,26 +990,26 @@ def icon_png(size):
         import io
         from PIL import Image, ImageDraw
         S = size
-        img = Image.new("RGB", (S, S), (15, 18, 22))
+        img = Image.new("RGB", (S, S), (14, 74, 84))
         d = ImageDraw.Draw(img)
         pad = int(S * 0.11)
         rad = int(S * 0.22)
         d.rounded_rectangle([pad, pad, S - pad, S - pad], radius=rad,
-                            fill=(44, 66, 87), outline=(93, 157, 214), width=max(2, S // 36))
+                            fill=(15, 82, 93), outline=(58, 131, 144), width=max(2, S // 36))
         lw = max(3, S // 12)
         pts = [(S * 0.40, S * 0.72), (S * 0.40, S * 0.50), (S * 0.63, S * 0.40)]
-        d.line(pts, fill=(93, 157, 214), width=lw, joint="curve")
+        d.line(pts, fill=(255, 200, 20), width=lw, joint="curve")
         for x, y in pts:
             r = lw * 0.6
-            d.ellipse([x - r, y - r, x + r, y + r], fill=(93, 157, 214))
+            d.ellipse([x - r, y - r, x + r, y + r], fill=(255, 200, 20))
         gx, gy, gr = S * 0.63, S * 0.40, S * 0.085
         d.ellipse([gx - gr, gy - gr, gx + gr, gy + gr],
-                  outline=(220, 234, 254), width=max(2, S // 40))
+                  outline=(255, 255, 255), width=max(2, S // 40))
         buf = io.BytesIO()
         img.save(buf, "PNG")
         data = buf.getvalue()
     except Exception:
-        data = _solid_png(size, (44, 66, 87))
+        data = _solid_png(size, (14, 74, 84))
     _ICON_CACHE[size] = data
     return data
 
@@ -3031,10 +3031,12 @@ def nav_html(active=""):
              for h, lb, k in (("/projects", "프로젝트", "pj"), ("/jobs", "작업", "jb"))]
     if I18N_FILE.is_file():            # 영어 사전이 있을 때만 한/영 전환
         items.append('<a href="/lang">한국어 / English</a>')
+    items.append('<button type=button onclick="toggleTheme()">밝은 화면 / 어두운 화면</button>')
     items.append('<button type=button onclick="toggleFS()"><span class=tl>전체화면</span></button>')
     menu = (f'<details class="navmore appmenu"{" data-on=1" if active in ("pj", "jb") else ""}>'
             f'<summary aria-label="더 보기 메뉴">☰</summary><div class=navmenu>{"".join(items)}</div></details>')
-    return (f'<div class=appbar><div class=brand><a href="/">OpenMimic</a></div>'
+    live = ' armlive' if any(j["kind"] in ARM_JOB_KINDS for j in running) else ""     # 팔이 움직이는 중 — 노란 띠
+    return (f'<div class="appbar{live}"><div class=brand><a href="/">OpenMimic</a></div>'
             f'<div class=nav>{tabs}</div><div class=statuscluster>{right}</div>{menu}</div>' + sub
             + (f'<div class=warnbar>{esc(calib_root_warning())}</div>' if calib_root_warning() else ''))
 
@@ -3046,7 +3048,7 @@ def api_manifest():
         "name": "OpenMimic — Robot Arm Imitation Learning", "short_name": "OpenMimic",
         "start_url": "/", "scope": "/", "display": "fullscreen",
         "orientation": "landscape",
-        "background_color": "#0f1216", "theme_color": "#161b21",
+        "background_color": "#e9edec", "theme_color": "#0e4a54",
         "icons": [
             {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
             {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
@@ -3950,7 +3952,7 @@ IMPORTMAP_HTML = """<script type="importmap">
 "urdf-loader":"/vendor/urdf-loader/URDFLoader.js"}}
 </script>"""
 
-# 읽기 전용 3D 뷰어 (리뷰 재생 · 셋업 마법사 확인 단계). 제어 탭과 같은 좌표·색 규칙.
+# 3D 팔 (제어 · 데이터셋 검토 · 셋업 마법사 · 실행 화면 공용).
 # <script type="module"> 안에 넣어 쓰고 window.mountArm3D(el, sides, views) 로 부릅니다.
 ARM3D_JS = WEB.render("arm3d.js")
 

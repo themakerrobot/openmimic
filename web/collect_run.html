@@ -1,7 +1,7 @@
 
 <style>
 .rec{display:grid;grid-template-columns:1fr;gap:14px}
-.phase{font-family:var(--mono);font-size:26px;font-weight:600;letter-spacing:.04em}
+.phase{font-size:34px;line-height:1.25;font-weight:700;letter-spacing:-.015em}
 .phase.record{color:var(--bad)} .phase.ready{color:var(--warn)} .phase.saving{color:var(--accent)}
 .pbar{height:10px;background:var(--surface2);border-radius:5px;overflow:hidden;margin:8px 0 4px}
 .pbar i{display:block;height:100%;background:var(--accent);transition:width .2s linear}
@@ -9,20 +9,21 @@
 .cams{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px}
 .cams .cw{position:relative;background:#000;border-radius:8px;overflow:hidden}
 .cams img{width:100%;display:block;aspect-ratio:4/3;object-fit:contain;background:#000}
-.cams .cl{position:absolute;top:6px;left:10px;font-family:var(--mono);font-size:11px;
-  letter-spacing:.1em;text-transform:uppercase;color:#cfd8e3;text-shadow:0 0 4px #000}
+.rec>*{margin:0}
+#hint:empty{display:none}
 .bigkeys{display:flex;gap:12px;flex-wrap:wrap}
 .bigkeys button{flex:1;min-width:150px;padding:18px 10px;font-size:17px}
-.bigkeys button.go{flex:2;background:var(--accent-dim);border-color:var(--accent);color:#dceafe}
-.tchip{font-family:var(--mono);font-size:12px;padding:2px 7px;border-radius:5px;
-  background:var(--surface2);border:1px solid var(--line)}
-.tchip.warn{color:var(--warn);border-color:var(--warn)}
-.tchip.hot{color:var(--bad);border-color:var(--bad)}
-.statline{display:flex;gap:18px;flex-wrap:wrap;font-family:var(--mono);font-size:13px;color:var(--muted)}
+.bigkeys button.go{flex:2;background:var(--accent-fill);border-color:var(--accent-fill);color:var(--on-accent);font-weight:600}
+.bigkeys button.go:hover{background:color-mix(in srgb,var(--accent-fill) 86%,#000)}
+.bigkeys button.go .muted{color:inherit;opacity:.85}
+.tchip{font-size:13px;font-variant-numeric:tabular-nums;padding:2px 8px;border-radius:5px;background:var(--surface2)}
+.tchip.warn{color:var(--warn);background:var(--warn-bg)}
+.tchip.hot{color:var(--bad);background:var(--bad-bg)}
+.statline{display:flex;gap:18px;flex-wrap:wrap;font-size:15px;font-variant-numeric:tabular-nums;color:var(--muted)}
 .statline b{color:var(--text)}
 </style>
 <div class=wrap>
-<p class=eyebrow>녹화</p><h2>수집 진행 중</h2>
+<h2>수집 진행 중</h2>
 <div class=runbar><span class="badge b-run" id=rbadge>session</span>
   <span class=mono id=jid></span>
   <span class=mono id=repo style="color:var(--muted)"></span>
@@ -48,7 +49,6 @@
     <p id=ended style="display:none;margin-top:10px">수집 작업이 끝났습니다 — 위 메시지와 아래 로그를 확인하세요.
       <button onclick="location.href='/collect'">수집 화면으로</button></p>
   </div>
-  <div class=cams id=cams></div>
   <div class=bigkeys id=keys_ready style="display:none">
     <button class=go onclick="key('s')">&#9679;&nbsp; 녹화 시작 <span class=muted>(Space · s)</span></button>
     <button id=b_hold onclick="key('p')" style="display:none">&#10074;&#10074;&nbsp; 자동 시작 멈춤 <span class=muted>(p)</span></button>
@@ -59,7 +59,8 @@
     <button onclick="key('r')">&#10007;&nbsp; 버리고 다시 <span class=muted>(&larr; · r)</span></button>
   </div>
   <p class=muted id=hint></p>
-  <p class=eyebrow>로그</p><pre id=tail>...</pre>
+  <div class=cams id=cams></div>
+  <h3 class=sec>로그</h3><pre id=tail>...</pre>
 </div></div>
 <script>
 const $=id=>document.getElementById(id);

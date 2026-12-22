@@ -48,7 +48,7 @@ def jobs_page():
     ndel = sum(1 for j in done if j["kind"] not in om.JOBS_KEEP_KINDS)
     clear = (f'<button onclick="clearDone()">끝난 작업 기록 지우기 ({ndel})</button>' if ndel else '')
     return f"""{om.CSS}{om.nav_html('jb')}<div class=wrap>
-    <p class=eyebrow>백그라운드 작업</p><h2>작업</h2>
+    <h2>작업</h2>
     <div class=toolbar style="margin-bottom:10px">{clear}
       <span class=muted>ID 를 누르면 로그 · 중지 1회 = 정상 종료, 한 번 더 = 강제 종료</span></div>
     <div class=card><table>{head}{body}</table></div>{older}</div>
@@ -78,7 +78,7 @@ def job_log(jid: str):
         pass
     alive = om.job_alive(j) if j else False
     return f"""{om.CSS}{om.nav_html('jb')}<div class=wrap>
-    <p class=eyebrow>작업 로그</p><h2 class=mono style="font-size:17px">{om.esc(jid)}</h2>
+    <h2 class=mono style="font-size:17px">{om.esc(jid)}</h2>
     <pre style="max-height:none">{om.esc(txt) or '(로그 없음)'}</pre>
     <p class="muted mono">cmd: {om.esc(j.get('cmd', ''))}</p>
     {'<script>setTimeout(()=>location.reload(),5000)</script>' if alive else ''}</div>"""

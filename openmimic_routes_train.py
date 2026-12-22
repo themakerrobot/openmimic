@@ -842,7 +842,7 @@ def hub_page():
         run = '<span class="badge b-run">진행 중</span>' if j["alive"] else ""
         rows += (f'<tr><td><a class=mono href="/jobs/{om.esc(j["id"])}">{om.esc(j["id"])}</a></td><td>{what}</td>'
                  f'<td>{run}</td><td style="text-align:right">{links}</td></tr>')
-    jobs_html = (f'<p class=eyebrow style="margin-top:20px">Hub 작업</p><div class=card><table>{rows}</table></div>'
+    jobs_html = (f'<h3 class=sec style="margin-top:20px">Hub 작업</h3><div class=card><table>{rows}</table></div>'
                  if rows else "")
     return WEB.render(
         "hub.html",

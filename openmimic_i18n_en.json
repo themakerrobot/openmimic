@@ -667,7 +667,6 @@
 "시리얼 포트와 카메라를 엽니다. 여기서 오래 걸리면": "Opening serial ports and cameras. If this takes long",
 "시작 자세로 복귀 중": "Returning to start pose",
 "시작 중": "Starting",
-"시작 즉시 팔이 움직입니다 — 팔 주변을 비우고, 물체를 시연 위치에 놓으세요": "The arm moves as soon as you start — clear the area around it and place the object at the demo position",
 "시작하면": "When started, it enters the",
 "신호음 — 화면을 안 보고 팔을 움직이는 동안에도 단계를 알 수 있게 (WebAudio, 파일 없음": "Beeps — so you can follow the steps while moving the arm without looking at the screen (WebAudio, no files",
 "실기 성공률": "Real robot success rate",
@@ -1787,5 +1786,8 @@
 "시간은 RTX 5090 기준 — 이 GPU 는 다릅니다": "time is for an RTX 5090 — this GPU differs",
 "메모리가 모자랄 수 있습니다 — 배치를 줄이세요": "memory may run out — lower the batch",
 "메모리가 빠듯합니다 — 다른 프로그램을 닫거나 배치를 줄이세요": "memory is tight — close other programs or lower the batch",
-"잰 적 없는 구성이라 어림 (카메라 수": "not a measured setup, estimated (camera count"
+"잰 적 없는 구성이라 어림 (카메라 수": "not a measured setup, estimated (camera count",
+"밝은 화면 / 어두운 화면": "Light / dark screen",
+"시작 즉시 팔이 움직입니다": "The arm moves as soon as you start",
+"— 팔 주변을 비우고, 물체를 시연 위치에 놓으세요": "— clear the area around it and place the object at the demo position"
 }
