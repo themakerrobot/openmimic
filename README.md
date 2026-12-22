@@ -74,13 +74,26 @@ curl -fsSL https://raw.githubusercontent.com/themakerrobot/openmimic/main/get.sh
 openmimic start                                                                            # 켜기 — 접속 주소가 나옵니다
 ```
 
-**Windows** (PowerShell)
+**Windows — 압축만 풀어 쓰기** (설치 과정 없음)
+
+**[Hugging Face 에서 내려받기](https://huggingface.co/leeyunjai/openmimic/tree/main/release)** — PC 에 맞는 zip 하나를 받습니다.
+
+| 파일 이름 끝 | PC | 크기 |
+|---|---|---|
+| `-win64.zip` | 일반 PC · Intel NPU / GPU 추론 | 0.5 GB |
+| `-win64-intel-gpu.zip` | Intel GPU 로 학습까지 | 1.6 GB |
+| `-win64-nvidia.zip` | NVIDIA GPU | 2.2 GB |
+
+압축을 **모두 푼 뒤** 폴더 안의 **`OpenMimic.bat`** 을 더블클릭합니다. 이 PC 에서는 `http://127.0.0.1:8080` 으로 엽니다.
+
+**Windows — 한 줄 설치** (PowerShell)
 
 ```powershell
 irm https://raw.githubusercontent.com/themakerrobot/openmimic/main/get.ps1 | iex   # 설치 — 바탕화면에 OpenMimic 바로 가기가 생깁니다
 ```
 
-설치가 끝나면 바탕화면의 **OpenMimic** 을 더블클릭해 켭니다.
+한 줄 설치가 끝나면 바탕화면의 **OpenMimic** 을 더블클릭해 켭니다.
+
 브라우저로 **`http://<PC IP>:8080`** 에 들어가면 셋업 마법사가 나머지를 안내합니다.
 직접 받아 설치하는 방법과 설치 선택지는 [설치 · 운영](docs/INSTALL.md) 에 있습니다.
 

@@ -9,6 +9,8 @@
 | Ubuntu 22.04 · 24.04 · 26.04 | `curl -fsSL https://raw.githubusercontent.com/themakerrobot/openmimic/main/get.sh \| bash` | `lerobot_conda.sh` | `openmimic start` (또는 `./openmimic.sh start`) |
 | Windows 10 · 11 (64비트) | `irm https://raw.githubusercontent.com/themakerrobot/openmimic/main/get.ps1 \| iex` | `install.ps1` | 바탕화면 · 시작 메뉴의 **OpenMimic** (= 레포 폴더의 `OpenMimic.bat`) |
 
+Windows 는 설치하지 않고 **압축만 풀어** 쓸 수도 있습니다 — [Hugging Face 에서 내려받기](https://huggingface.co/leeyunjai/openmimic/tree/main/release) · 아래 [Windows 압축판](#windows-압축판--설치-없이-쓰기).
+
 켜면 접속 주소가 나옵니다. 브라우저에서 **`http://<PC IP>:8080`** 으로 들어가면 처음엔 **셋업 마법사**가 바로 뜹니다.
 같은 네트워크의 노트북·태블릿에서 접속해도 됩니다.
 
@@ -82,6 +84,29 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1      # "=== 완료 ===" �
   내장 GPU 는 느리므로(Arc 140V · ACT · 카메라 3대 · 배치 8 에서 스텝당 약 2.3초) 긴 학습은 **HF Jobs** 를 권합니다.
 - 실기 확인: Lunar Lake 노트북(Core Ultra 200V · Arc 140V · RAM 32 GB, Windows 11)에서 SO-ARM101 양팔 · 카메라 3대로
   설치 → 셋업 마법사 → 제어 → 수집 → XPU 학습 → OpenVINO 변환 → **NPU 실행**까지. 자세한 내용과 남은 확인 항목은 [WINDOWS_PORT.md](WINDOWS_PORT.md)
+
+### Windows 압축판 — 설치 없이 쓰기
+
+파이썬과 패키지가 모두 든 zip 입니다. git · conda 가 필요 없고, 켜는 데 인터넷도 필요 없습니다.
+[Hugging Face](https://huggingface.co/leeyunjai/openmimic/tree/main/release) 에서 하나만 받습니다 (버전별 바뀐 점과 링크: [GitHub Release](https://github.com/themakerrobot/openmimic/releases/latest)).
+
+| 파일 | 쓰는 곳 | 받는 크기 | 풀었을 때 |
+|---|---|---|---|
+| `openmimic-<버전>-win64.zip` | 일반 PC · Intel NPU / GPU / CPU 추론 (OpenVINO). 이 PC 학습은 CPU 라 느림 | 0.5 GB | 1.5 GB |
+| `openmimic-<버전>-win64-intel-gpu.zip` | 위와 같고 Intel GPU(XPU) 학습까지 | 1.6 GB | 4.0 GB |
+| `openmimic-<버전>-win64-nvidia.zip` | NVIDIA GPU 학습 · 추론 | 2.2 GB | 3.5 GB |
+
+1. zip 을 **모두 풉니다**. zip 안에서 바로 실행하면 켜지지 않습니다.
+2. 풀린 `OpenMimic` 폴더의 **`OpenMimic.bat` 을 더블클릭**하고, 창에 나온 주소를 브라우저로 엽니다 (이 PC 에서는 `http://127.0.0.1:8080`).
+3. Windows 방화벽 창이 뜨면 **허용**해야 다른 PC · 태블릿에서 접속됩니다.
+
+- 명령은 위 표와 같습니다. `update` 만 다릅니다 — 새 버전은 zip 을 새로 받습니다.
+- 데이터 · 모델 · 설정은 모두 이 폴더 안에 저장됩니다. **폴더를 지우면 같이 지워집니다.**
+- 새 버전으로 옮길 때: 새 폴더에 풀고, OpenMimic 을 끈 뒤 예전 폴더의 `data` · `outputs` · `openmimic_envs` 폴더와 `openmimic_*.json` 을 복사합니다.
+  단, **`openmimic_bundle.json` 과 `openmimic_i18n_en.json` 은 복사하지 않습니다** (버전 정보와 영어 화면 파일이라 새 폴더 것을 써야 합니다).
+  새 폴더에서 데이터가 보이는 것을 확인한 뒤 예전 폴더를 지우세요.
+- GPU · NPU 드라이버는 들어 있지 않습니다 — PC 에 설치된 것을 씁니다.
+- 팔 · 카메라 · GPU 를 연결한 실기 동작은 압축판으로는 아직 확인하지 않았습니다 (확인 필요).
 
 ### 공통
 
@@ -234,7 +259,8 @@ cd ~/project/openmimic && ./openmimic.sh update     # 보통은 이것만 (Windo
 
 **새 버전 알림** — OpenMimic 은 켠 지 1분 뒤와 그 뒤 6시간마다 `git fetch` 로 원격 브랜치에 새 커밋이 있는지만 봅니다
 (받거나 바꾸지 않습니다). 새 커밋이 있으면 상단바에 노란 **업데이트 있음** 이 뜨고, 누르면 위 명령을 알려 줍니다.
-인터넷이 없거나 git 으로 받은 설치가 아니면 아무것도 띄우지 않습니다. 끄려면 `OPENMIMIC_UPDATE_CHECK=0` 으로 켜세요.
+Windows 압축판은 `git fetch` 대신 Hugging Face 의 `latest.json` 에 적힌 버전과 비교합니다.
+인터넷이 없으면 아무것도 띄우지 않습니다. 끄려면 `OPENMIMIC_UPDATE_CHECK=0` 으로 켜세요.
 
 새로 필요한 패키지가 생긴 업데이트라면 아래를 한 번 더 합니다.
 

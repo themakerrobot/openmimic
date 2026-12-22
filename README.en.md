@@ -74,13 +74,26 @@ curl -fsSL https://raw.githubusercontent.com/themakerrobot/openmimic/main/get.sh
 openmimic start                                                                            # start — prints the address to open
 ```
 
-**Windows** (PowerShell)
+**Windows — unzip and run** (nothing to install)
+
+**[Download from Hugging Face](https://huggingface.co/leeyunjai/openmimic/tree/main/release)** — pick the one zip that fits your PC.
+
+| File name ends with | PC | Size |
+|---|---|---|
+| `-win64.zip` | Any PC · Intel NPU / GPU inference | 0.5 GB |
+| `-win64-intel-gpu.zip` | Also trains on an Intel GPU | 1.6 GB |
+| `-win64-nvidia.zip` | NVIDIA GPU | 2.2 GB |
+
+**Extract the whole zip**, then double-click **`OpenMimic.bat`** in the folder. On this PC, open `http://127.0.0.1:8080`.
+
+**Windows — one-line install** (PowerShell)
 
 ```powershell
 irm https://raw.githubusercontent.com/themakerrobot/openmimic/main/get.ps1 | iex   # install — adds an OpenMimic shortcut to the desktop
 ```
 
-When it finishes, double-click **OpenMimic** on the desktop to start it.
+When the one-line install finishes, double-click **OpenMimic** on the desktop to start it.
+
 Open **`http://<PC IP>:8080`** in a browser and the setup wizard guides you through the rest.
 Manual install and install options are in [Install · operation](docs/INSTALL.md) (Korean).
 
