@@ -170,6 +170,11 @@ function dots(n){
 }
 
 function noteHtml(s){
+  const wrap=s.rows.some(r=>!r.full_turn&&(r.min<0||r.max>4095))
+    ?'<p class=muted>min 이 음수이거나 max 가 4095 를 넘어도 정상입니다 — 움직이는 동안 엔코더의 0 지점을 지난 것이고, 저장할 때 0~4095 안으로 맞춥니다</p>':'';
+  return wrap+noteBody(s);
+}
+function noteBody(s){
   const ovr=(s.over||[]).length, blk=s.block.length, wrn=s.warn.length;
   if(ovr) return '<p class="badge b-bad">한 바퀴(360°) 이상 움직였습니다: '+s.over.join(', ')
     +'<br>단일 회전 엔코더로는 표현할 수 없습니다. 기계적 한계 안에서만 움직이세요.</p>';

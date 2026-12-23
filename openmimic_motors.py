@@ -44,6 +44,16 @@ def retry_reads(bus, n=2):
     bus.sync_read = sync_read
 
 
+def responds(bus, motor):
+    """이 모터가 지금 ping 에 답하는지 — sync_read 오류는 요청한 ID 를 모두 적어서, 어느 모터가 끊겼는지는 이걸로 가립니다."""
+    try:
+        release_port(bus)
+        _model, comm, _err = bus.packet_handler.ping(bus.port_handler, bus.motors[motor].id)
+        return bus._is_comm_success(comm)
+    except Exception:
+        return False
+
+
 def release_port(bus):
     """앞 통신이 예외로 끊겨 남은 수신 버퍼·사용 중 표시를 지웁니다 (다음 쓰기가 'port is in use' 로 실패하지 않게)."""
     try:

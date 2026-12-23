@@ -308,6 +308,7 @@ Intel Core Ultra PC 에서도 셋업·수집·리뷰는 똑같고, **ACT · ACT2
 |---|---|
 | 포트가 안 보임 | USB 다시 꽂기, 설치 후 재로그인 했는지 (`groups` 에 `dialout`). Windows 는 장치 관리자의 **포트(COM & LPT)** 에 보이는지, 드라이버(CH340/CH343 · CP210x) |
 | 포트는 보이는데 모터가 응답하지 않음 | 그 팔의 **어댑터**가 꽂혀 있는지 — SO-ARM101 은 리더도 USB-C 만으로는 모터가 켜지지 않습니다 ([팔 전원 연결](#팔-전원-연결)) |
+| 팔로우 중에 통신이 끊기거나 토크가 풀림 | 멈춰 있을 때 **팔 불량 점검** 이 정상이어도, 여러 관절이 함께 움직이는 순간 전원이 떨어지면 생깁니다. 제어 탭에 적힌 모터의 앞뒤 케이블(전원을 끄고)과 어댑터의 전압·전류를 확인하고, 제어 탭을 나갔다 다시 들어오세요 |
 | Windows: `'pwsh' is not recognized` | PowerShell 7 이 없는 것입니다 — `powershell` 로 실행하거나 `OpenMimic.bat` 을 쓰세요 |
 | Windows: 스크립트 실행이 막힘 (실행 정책) | `powershell -ExecutionPolicy Bypass -File .\openmimic.ps1 start` 처럼 앞에 붙이거나 `OpenMimic.bat` 을 쓰세요 |
 | Windows: 다른 PC·태블릿에서 접속이 안 됨 | 처음 켤 때 뜬 방화벽 창에서 허용했는지 — 설정 → 개인 정보 및 보안 → Windows 보안 → 방화벽에서 Python 허용 |

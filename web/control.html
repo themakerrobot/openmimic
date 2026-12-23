@@ -195,10 +195,12 @@ function openWS(){
             const d=dg[j]||{};
             return '<br>· <b>'+j+'</b>: '+(d.why||'')
               +' <span class=mono style="font-size:11px">(Torque_Enable='+(d.torque_enable==null?'?':d.torque_enable)
-              +', load='+(d.load==null?'?':d.load)+', '+(d.temp==null?'?':d.temp+'°C')+')</span>';
+              +', load='+(d.load==null?'?':d.load)+', '+(d.temp==null?'?':d.temp+'°C')
+              +(d.volt==null?'':', '+d.volt.toFixed(1)+' V, 최저 '+d.volt_min.toFixed(1)+' V')+')</span>';
           }).join('');
           warn+='<p class="badge b-bad">'+tag+'명령을 못 따라가는 관절'+lines+'</p>';
         }
+        if(a.fault) warn+='<p class="badge b-warn" style="white-space:normal">'+tag+esc(a.fault)+'</p>';
         if(hot.length) warn+='<p class="badge '+(a.maxtemp>=65?'b-bad':'b-warn')+'">'+tag
           +'서보 온도 '+a.maxtemp+'°C: '+hot.join(', ')+(a.maxtemp>=65?' — 즉시 토크를 끄세요':'')+'</p>';
         if(a.health_stop) warn+='<p class="badge b-bad">'+tag+'서보 상태 이상 — 리더 팔로우·슬라이더를 멈췄습니다: '

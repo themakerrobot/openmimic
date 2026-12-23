@@ -419,6 +419,7 @@ async function calPoll(){
   $('wctbl').innerHTML=h;
   let e='';
   if(c.over.length) e+='<p class="note bad">한 바퀴 넘게 돈 관절: '+E(c.over.join(', '))+' — 기계적 한계 안에서만 움직이세요 (취소 후 다시)</p>';
+  if(c.rows.some(r=>!r.full_turn&&(r.min<0||r.max>4095))) e+='<p class=tiny>min 이 음수이거나 max 가 4095 를 넘어도 정상입니다 — 움직이는 동안 엔코더의 0 지점을 지난 것이고, 저장할 때 0~4095 안으로 맞춥니다</p>';
   if(c.err) e+='<p class="note bad">'+E(c.err)+'</p>';
   if($('wcerr').innerHTML!==e) $('wcerr').innerHTML=e;
   $('wcsave').disabled=!!(c.block.length||c.over.length);

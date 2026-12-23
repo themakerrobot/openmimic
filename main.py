@@ -1899,6 +1899,7 @@ class ArmCtl:
         self.actual = {}   # 엔코더 실측 (표시/3D 전용)
         self.limits = {}
         self.err = ""
+        self.fault = ""    # 마지막으로 통신이 끊긴 기록 (어느 팔, 어느 모터) — 다시 이어져도 연결을 풀 때까지 남깁니다
         self.follow = False
         self.fb_hz = None  # 실측을 읽는 주기 — ROS2 로 내보내는 동안만 높입니다 (None = FEEDBACK_HZ)
         self.track = {}    # 명령(cmd) 대비 실측 오차 — 서보가 실제로 따라오는지
@@ -1964,6 +1965,7 @@ class ArmCtl:
         self.track_since = {}
         self.cmd_log.clear()
         self.caught = False
+        self.fault, self.fail_since = "", None
         self.temp = {}
         self.ten = {}
         self.load = {}
@@ -2024,14 +2026,17 @@ class ArmCtl:
     def _loop(self):
         last_fb = 0.0
         while self.running and self.connected:
-            t0 = time.perf_counter()
+            t0, who = time.perf_counter(), "팔로워"
             try:
                 with self.lock:
                     if self.robot is None:
                         break
                     ldr = self.leader
                     if self.follow and ldr is not None and ldr.connected:
-                        for n, v in ldr.read().items():
+                        who = "리더"
+                        pose = ldr.read()
+                        who = "팔로워"
+                        for n, v in pose.items():
                             if n in CTL_JOINTS:
                                 self.target[n] = v
                     self.step()
@@ -2053,7 +2058,7 @@ class ArmCtl:
                     if t0 - self._last_temp > TEMP_READ_S:
                         self._last_temp = t0
                         # 안 따라가는 원인을 가릅니다:
-                        #   Torque_Enable=0 → 서보가 과부하 보호로 스스로 토크를 뺌
+                        #   Torque_Enable=0 → 서보가 보호로 토크를 뺐거나, 전원이 순간적으로 끊겨 다시 켜짐 (RAM 이 초기값 0)
                         #   Torque_Enable=1 + 부하 큼 → 기계적으로 막힘 (곧 과열)
                         #   Torque_Enable=1 + 부하 ~0 → 명령 미도달 / 서보 이상
                         # Dynamixel(OMX) 에는 Present_Load 가 없어서 Present_Current 로 대신합니다
@@ -2079,8 +2084,36 @@ class ArmCtl:
             except Exception as e:
                 self.fail_since = self.fail_since or t0
                 if time.perf_counter() - self.fail_since >= ERR_HOLD_S:
-                    self.err = str(e)
+                    if not isinstance(e, ConnectionError):       # 통신 문제가 아닌 오류는 그대로 보여 줍니다
+                        self.err = str(e)
+                    else:
+                        if not self.err:                         # 끊길 때마다 한 번만 — 답하지 않는 모터를 찾습니다
+                            self.fault = self._find_fault(who)
+                        self.err = f"{self.fault or who} ({e})"
             time.sleep(max(ARM_IDLE_S, 1.0 / ARM_HZ - (time.perf_counter() - t0)))
+
+    def _find_fault(self, who):
+        """통신이 끊긴 팔에서 답하지 않는 모터를 찾아 문장으로. 모터마다 잠금을 놓아 E-STOP 이 끼어들 수 있게 합니다."""
+        ldr = self.leader
+        lock = ldr.lock if who == "리더" else self.lock
+        silent, total = [], 0
+        try:
+            for m in CTL_JOINTS:
+                with lock:
+                    dev = ldr.tele if who == "리더" else self.robot
+                    if dev is None or not self.running:      # 그사이 연결을 풀었음
+                        return ""
+                    total += 1
+                    if not M.responds(dev.bus, m):
+                        silent.append(f"{m}({dev.bus.motors[m].id})")
+        except Exception:      # noqa: BLE001 — 진단이 실패해도 제어 루프는 계속 돕니다
+            return ""
+        when = time.strftime("%H:%M:%S")
+        if not silent:
+            return f"{when} {who} 통신이 잠깐 끊김 — 지금은 모든 모터가 응답합니다. 모터 케이블 접촉과 어댑터를 확인하세요"
+        if len(silent) == total:
+            return f"{when} {who} 통신 끊김 — 모든 모터가 응답하지 않습니다. 그 팔의 어댑터와 USB 를 확인하세요"
+        return f"{when} {who} 통신 끊김 — 응답 없는 모터: {', '.join(silent)}. 그 모터 앞뒤 케이블을 전원을 끄고 확인하세요"
 
     def off_track(self, n):
         """실측이 최근 TRACK_LAG_S 동안의 명령 범위에서 벗어난 크기 (범위 안이면 0)."""
@@ -4332,6 +4365,8 @@ class CalibSession:
                     # 저장하면 이 범위가 됩니다 (중심이 2047 로 이동)
                     _, rmin, rmax = self._calib_values(m)
                     r.update({"out_min": rmin, "out_max": rmax})
+                elif self.pending and m in self.pending:       # 저장했거나 저장을 다시 시도하는 중 — 실제로 쓰는 값
+                    r.update({"out_min": self.pending[m].range_min, "out_max": self.pending[m].range_max})
             rows.append(r)
         block, warn, over = self.problems() if self.stage == "ranging" else ([], [], [])
         return {"stage": self.stage, "side": self.side, "role": self.role,

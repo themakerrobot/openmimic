@@ -154,6 +154,8 @@ class HealthGuard:
         self.base = {}                                    # 접두사 → {모터: 시작 전압} (강하는 모터마다 자기 시작값과 비교)
         self._volts = {}                                  # 접두사 → 마지막으로 읽은 {모터: 전압}
         self.temp, self.volt = {}, {}                     # 표시 이름 → 값
+        self.volt_min = {}                                # 표시 이름 → 시작한 뒤 가장 낮았던 전압 (읽는 순간의 값이라 더 짧은 강하는 놓칠 수 있음)
+        self.tripped = {}                                 # 표시 이름 → 시작한 뒤 새로 선 보호 비트 이름 (명령을 다시 받으면 비트가 지워지므로 남겨 둠)
         self.level, self.msgs, self.stop_reason = "ok", [], ""   # stop_reason 은 처음 멈춘 이유 (계속 남김)
         self.stopping = ""                                       # 이번 측정에서 정지 조건인 문장 (조건이 풀리면 "")
         self.read_fail = 0
@@ -210,12 +212,15 @@ class HealthGuard:
                 self.temp[self._key(pfx, m)] = t
             self._volts[pfx] = volts
             for m, v in volts.items():
-                self.volt[self._key(pfx, m)] = v
+                k = self._key(pfx, m)
+                self.volt[k], self.volt_min[k] = v, min(v, self.volt_min.get(k, v))
             for m, e in errs.items():
                 old = self.err0.get(self._key(pfx, m), 0)
                 new = [n for b, n in R["bits"].items() if e & b and not old & b]
                 kept = [n for b, n in R["bits"].items() if e & b and old & b]
                 if new:
+                    seen = self.tripped.setdefault(self._key(pfx, m), [])
+                    seen += [n for n in new if n not in seen]
                     msgs.append(("stop", f"{side}{m}: 서보 보호 동작 ({', '.join(new)})"))
                 if kept:
                     msgs.append(("warn", f"{side}{m}: 시작 때부터 보호 플래그 ({', '.join(kept)}) — 끝나면 팔 불량 점검"))

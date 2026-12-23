@@ -88,6 +88,18 @@ def test_range_unwraps_across_encoder_wrap(main_mod):
     assert cs.hi["wrist_flex"] == 4096 + 100                          # 펼친 값 (한 바퀴 더한 위치)
 
 
+def test_saved_range_stays_on_screen(main_mod):
+    """min 이 음수여도 저장값은 0~4095 안이고, 저장한 뒤에도 '저장될 범위' 칸에 그 값이 보입니다."""
+    cs = main_mod.CalibSession()
+    cs.stage = "ranging"
+    cs.lo, cs.hi = {"elbow_flex": -1569}, {"elbow_flex": 651}
+    off, lo, hi = cs._calib_values("elbow_flex")
+    assert (off, lo, hi) == (1590, 937, 3157)
+    cs.stage, cs.pending = "done", {"elbow_flex": types.SimpleNamespace(range_min=lo, range_max=hi)}
+    row = {r["name"]: r for r in cs.state()["rows"]}["elbow_flex"]
+    assert (row["min"], row["max"], row["out_min"], row["out_max"]) == (-1569, 651, 937, 3157)
+
+
 def test_range_is_frozen_after_values_are_pending(main_mod):
     cs = _run_loop(main_mod, [2000, 2500, 1500], pending={"wrist_flex": "frozen"})
     assert cs.lo["wrist_flex"] == 2000 and cs.hi["wrist_flex"] == 2000

@@ -310,6 +310,7 @@ OpenMimic watches the points where low-cost servo arms actually fail: swapped ad
 |---|---|
 | No port shown | Replug USB; did you log in again after installing (`dialout` in `groups`). On Windows, check that it appears under **Ports (COM & LPT)** in Device Manager and the driver (CH340/CH343 · CP210x) |
 | The port shows up but the motors do not answer | Check that the arm's **adapter** is plugged in — on the SO-ARM101, USB-C alone does not power the motors, not even on the leader ([Arm power](#arm-power)) |
+| Link drops or torque is lost while following | Even if the **arm check** passes at rest, the supply can dip when several joints move together. Check the cables on both sides of the motor named on the Control tab (power off first) and the adapter's voltage and current rating, then leave the Control tab and open it again |
 | Windows: `'pwsh' is not recognized` | PowerShell 7 is not installed — use `powershell`, or `OpenMimic.bat` |
 | Windows: script blocked (execution policy) | Prefix it like `powershell -ExecutionPolicy Bypass -File .\openmimic.ps1 start`, or use `OpenMimic.bat` |
 | Windows: other PCs or tablets cannot connect | Allow it in the firewall prompt shown at first start — or allow Python in Settings → Privacy & security → Windows Security → Firewall |

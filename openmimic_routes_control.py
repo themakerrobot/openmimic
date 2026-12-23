@@ -92,7 +92,7 @@ def _arms_state():
         hot = [n for n, t in a.temp.items() if t >= om.TEMP_WARN_C]
         now = time.perf_counter()          # track_since 와 같은 시계 (ArmCtl 루프)
         # STUCK_HOLD_S 동안 계속 벌어진 관절만. 그리퍼는 물체를 쥐면 명령보다 덜 닫히는 게 정상이라,
-        # 서보가 과부하 보호로 토크를 뺀 경우(Torque_Enable=0)만 알립니다
+        # 토크가 풀린 경우(Torque_Enable=0)만 알립니다
         stuck = ([n for n, t in list(a.track_since.items())
                   if now - t >= om.STUCK_HOLD_S and (n != "gripper" or a.ten.get(n) == 0)]
                  if a.torque else [])
@@ -100,17 +100,26 @@ def _arms_state():
         for n in stuck:
             te, ld = a.ten.get(n), a.load.get(n)
             if te == 0:
-                why = "서보가 토크를 뺐습니다 (과부하 보호) — 토크를 껐다 다시 켜 보고, 안 풀리면 전원 재투입"
+                trip = a.guard.tripped.get(n) if a.guard else None
+                if trip:
+                    why = f"서보가 보호로 토크를 뺐습니다 ({', '.join(trip)}) — 막힌 곳을 치우고 토크를 껐다 다시 켜 보고, 안 풀리면 전원 재투입"
+                else:
+                    # 보호 비트 없이 0 이면 과부하로 단정하지 않습니다 — 전원이 끊겼다 켜진 서보도 0 입니다
+                    why = ("토크가 풀렸는데 보호 표시는 없습니다 — 전원이 순간적으로 끊겨 서보가 다시 켜졌을 수 있습니다. "
+                           "어댑터와 모터 케이블을 확인하고, 제어 탭을 나갔다 다시 들어오세요")
             elif te == 1 and ld is not None and abs(ld) > 200:
                 why = f"토크는 켜져 있는데 부하 {abs(ld)} — 기계적으로 막혀 버티는 중 (과열 위험)"
             elif te == 1:
                 why = f"토크 ON, 부하 {abs(ld) if ld is not None else '?'} — 서보가 명령을 안 받음"
             else:
                 why = "상태를 읽지 못함"
-            diag[n] = {"torque_enable": te, "load": ld, "temp": a.temp.get(n), "why": why}
+            diag[n] = {"torque_enable": te, "load": ld, "temp": a.temp.get(n), "why": why,
+                       "volt": a.guard.volt.get(n) if a.guard else None,
+                       "volt_min": a.guard.volt_min.get(n) if a.guard else None}
         out[s] = {"actual": a.actual, "target": a.target, "limits": a.limits,
                   "track": a.track, "temp": a.temp, "hot": hot, "stuck": stuck,
                   "diag": diag, "health": a.guard.state() if a.guard else None, "health_stop": a.health_stop,
+                  "fault": "" if a.err else a.fault,          # 끊겨 있는 동안은 오류 문구에 같은 내용이 있음
                   "power_warn": a.power_warn + om.LEADERS[s].power_warn if s in om.LEADERS else a.power_warn,
                   "maxtemp": max(a.temp.values()) if a.temp else None,
                   "torque": a.torque, "follow": a.follow}
