@@ -891,7 +891,7 @@ ruff check --select F,E9 --exclude vendor .      # 이름 오류·문법 오류
 | `test_import_old.py` | 예전 폴더에서 가져오기 — 덮어쓰지 않음, 설정 백업, `last` 링크, 끊긴 뒤 이어하기, 켜져 있거나 공간이 모자라면 거부 |
 | `test_web_templates.py` | `web/` 조각 — `main.py`·경로 모듈의 모든 `WEB.render` 호출의 인자 이름 = 파일의 자리, 안 쓰는 파일 없음, 자리 채우기 규칙 |
 | `test_routes_modules.py` | 경로 모듈 — 모든 `om.X` 가 main 에 있음, `from main import` 없음, 모듈마다 경로가 한 덩어리로 한 번씩 붙음 |
-| `test_virtual_arm.py` | 가상 팔 — 꺼져 있을 때 아무것도 바꾸지 않음, 켜고 끄면 실제 환경이 그대로, 켜진 동안 막는 요청, 다시 켰을 때 복귀, 가상·실제 데이터 구분, 자동 판정 |
+| `test_virtual_arm.py` | 가상 팔 — 꺼져 있을 때 아무것도 바꾸지 않음, 켜고 끄면 실제 환경이 그대로, 켜진 동안 막는 요청, 다시 켰을 때 복귀, 가상·실제 데이터 구분, 자동 판정, 화면 없이 물리만으로 자동 시연 성공(mujoco 가 있을 때) |
 | `test_ros2.py` | ROS2 — 3D 와 같은 단위 변환, 명령을 받지 않는 조건·한계 자르기, 양팔 이름, 팀 번호, cyclonedds 가 없을 때, 실제 주고받기(cyclonedds 가 있을 때) |
 | `test_get_scripts.py` | 한 줄 설치 — `get.sh`(Linux, root 아닐 때) · `get.ps1`(Windows, `iex`) 를 이 레포를 원격 삼아 설치 단계 없이: 받기·명령·바로 가기·다시 실행·고친 파일이 있으면 멈춤 |
 

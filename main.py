@@ -550,8 +550,9 @@ def _to_en(text, t):
         # 한국어는 조사를 태그·영문 뒤에 붙여 씁니다 (<b>설정 저장</b>을 → </b> to apply) — 영어는 띄어야 합니다
         lt = text.rfind("<", 0, mt.start())
         closing = a == ">" and lt >= 0 and text.startswith("</", lt)      # </b>을 → 띄움, <b>저장 → 안 띄움
+        before = text[mt.start() - 2] if mt.start() > 1 else " "         # 여는 따옴표('가상 팔 끄기') 뒤는 띄우지 않음
         if a and v[0].isalnum() and (closing or a in ")]}" or (a.isascii() and a.isalnum())
-                                     or (a in "'\"`" and k[0] in _JOSA)):
+                                     or (a in "'\"`" and k[0] in _JOSA and not before.isspace())):
             v = " " + v
         if v[-1].isalnum() and z.isascii() and z.isalnum():
             v += " "

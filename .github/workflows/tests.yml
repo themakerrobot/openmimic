@@ -59,6 +59,7 @@ jobs:
           PIP_CONSTRAINT=torch-pin.txt pip install -e "../lerobot[feetech,dynamixel,training,diffusion,smolvla]"
           pip uninstall -y torchcodec || true
           pip install "av>=15.0.0,<16.0.0" "fastapi<1.0" uvicorn "websockets>=12" psutil httpx
+          pip install "mujoco>=3.2,<4" "PyOpenGL<4" "cyclonedds==11.1.1"     # 가상 팔 · ROS2 연결
           PIP_CONSTRAINT=torch-pin.txt pip install --no-deps -e plugins/lerobot_robot_bi_omx \
             -e plugins/lerobot_teleoperator_bi_omx -e plugins/lerobot_policy_act2
           pip install "pytest>=8.1,<9" pytest-timeout ruff

@@ -30,9 +30,15 @@ def main_mod():
 
 
 @pytest.fixture(scope="session")
-def client(main_mod):
+def _client(main_mod):
     from fastapi.testclient import TestClient
     return TestClient(main_mod.app)
+
+
+@pytest.fixture
+def client(_client):
+    _client.cookies.clear()          # 앞 테스트가 남긴 언어·마법사 쿠키가 다음 테스트 화면을 바꾸지 않게
+    return _client
 
 
 def lerobot_mocks():

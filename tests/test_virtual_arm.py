@@ -140,6 +140,29 @@ def test_rollout_is_judged_by_the_server(main_mod, monkeypatch, tmp_path, task, 
     assert killed == (["j"] if expect == ["success"] and not mine else [])
 
 
+def test_auto_demo_moves_the_cube_in_simulation(monkeypatch):
+    """물리만 — 화면(OpenGL) 없이도 자동 시연 궤적이 큐브를 초록 칸에 놓는지."""
+    pytest.importorskip("mujoco")
+    monkeypatch.setenv("MUJOCO_GL", "disable")
+    import openmimic_virtual_world as W
+    monkeypatch.setattr(W, "gl_ready", lambda: True)
+    w = W.World(seed=3)
+    pts = w.plan_demo()
+    assert not w.state()["success"]
+    t, on = 0.0, [True] * len(w.qadr)
+    while t < pts[-1][0] + 1 and not w.success:
+        w.set_targets(w.ticks(W.interp(pts, t)), on)
+        w.step(0.02)
+        t += 0.02
+    assert w.success
+
+
+def test_english_message_has_no_stray_space(main_mod):
+    en = main_mod.to_en(main_mod.VA.LOCK_MSG)
+    assert "'Turn off virtual arm'" in en
+    assert main_mod.to_en("'x'를 누른 뒤 하세요").startswith("'x' at the bottom")
+
+
 def test_the_arm_process_exits_when_openmimic_is_gone(tmp_path, main_mod):
     """OpenMimic 이 강제로 꺼지면 가상 팔도 스스로 끝납니다 (10초 뒤)."""
     gone = subprocess.Popen([sys.executable, "-c", ""])

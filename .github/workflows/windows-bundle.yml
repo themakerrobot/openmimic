@@ -178,6 +178,13 @@ jobs:
             foreach ($u in '/', '/setup/wizard', '/projects', '/collect', '/train', '/models', '/hub', '/rollout', '/control', '/manifest.webmanifest') {
               $r = Invoke-WebRequest -NoProxy -TimeoutSec 60 "http://127.0.0.1:8080$u"; "$($r.StatusCode) $u $($r.RawContentLength)"
             }
+            # 가상 팔을 켰다 끕니다. 물리 화면(OpenGL)은 러너에 그래픽 드라이버가 없을 수 있어 결과만 적습니다
+            $post = @{ Method = 'Post'; NoProxy = $true; TimeoutSec = 120; ContentType = 'application/json'; Headers = @{ Origin = 'http://127.0.0.1:8080' } }
+            Invoke-RestMethod @post http://127.0.0.1:8080/api/virtual/start -Body '{"robot":"so101","mode":"single"}' | ConvertTo-Json -Compress
+            $va = Invoke-RestMethod -NoProxy -TimeoutSec 60 http://127.0.0.1:8080/api/virtual
+            "가상 팔: $($va | ConvertTo-Json -Compress -Depth 5)"
+            if (-not $va.on) { throw '가상 팔이 켜지지 않았습니다' }
+            Invoke-RestMethod @post http://127.0.0.1:8080/api/virtual/stop -Body '{}' | ConvertTo-Json -Compress
             $exe = (Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object CommandLine -match 'main\.py').ExecutablePath | Select-Object -First 1
             if ($exe -ne (Join-Path $app 'python\python.exe')) { throw "다른 파이썬으로 켜졌습니다: $exe" }
             powershell -NoProfile -ExecutionPolicy Bypass -File "$app\openmimic.ps1" stop
@@ -188,6 +195,7 @@ jobs:
             $PSNativeCommandUseErrorActionPreference = $true
           }
           & "$app\python\python.exe" -c "import torch, lerobot; print('torch', torch.__version__, torch.__file__)"
+          & "$app\python\python.exe" -c "import mujoco, cyclonedds.core; print('mujoco', mujoco.__version__, '· cyclonedds OK')"
           & "$app\python\Scripts\hf.cmd" version
 
       - name: 예전 폴더에서 가져오기 (ImportOldData.bat)
