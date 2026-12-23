@@ -32,6 +32,7 @@ concurrency:
 env:
   PY_VERSION: "3.12.10"      # NuGet 에 있는 마지막 3.12 실행 파일 판
   HF_REPO: leeyunjai/openmimic
+  KEEP_VERSIONS: "3"         # 지금 올리는 것까지 남길 버전 수 — 그보다 오래된 zip 과 GitHub Release 는 지웁니다
   VERSION: ${{ inputs.version }}
 
 jobs:
@@ -268,7 +269,7 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           python - <<'PY'
-          import json, os, time, urllib.request
+          import json, os, re, time, urllib.request
           from huggingface_hub import CommitOperationAdd, CommitOperationDelete, HfApi, hf_hub_download
           token, repo, v = os.environ["HF_TOKEN"], os.environ["HF_REPO"], os.environ["VERSION"]
           api = HfApi(token=token)
@@ -288,8 +289,12 @@ jobs:
           card = f"---\nlicense: other\ntags: [robotics, lerobot]\n---\n# OpenMimic for Windows {v}\n\n{how}\n\n{links}\n\n소스: https://github.com/{os.environ['GITHUB_REPOSITORY']} — OpenMimic 은 MIT, 함께 든 패키지는 각자의 라이선스를 따릅니다.\n"
           ops = [CommitOperationAdd("release/latest.json", (json.dumps(latest, indent=2, ensure_ascii=False) + "\n").encode()),
                  CommitOperationAdd("README.md", card.encode())]
-          ops += [CommitOperationDelete(f) for f in api.list_repo_files(repo)
-                  if f.startswith("release/openmimic-") and not f.startswith(f"release/openmimic-{v}-")]
+          old = {f: m[1] for f in api.list_repo_files(repo) if (m := re.match(r"release/openmimic-(\d+\.\d+\.\d+)-", f))}
+          keep = sorted({v, *old.values()}, key=lambda x: [int(n) for n in x.split(".")], reverse=True)[:int(os.environ["KEEP_VERSIONS"])]
+          keep = {v, *keep}
+          ops += [CommitOperationDelete(f) for f, ver in old.items() if ver not in keep]
+          print("남기는 버전:", sorted(keep))
+          open("keep.txt", "w").write("".join(f"v{x}\n" for x in sorted(keep)))
           print(api.create_commit(repo, ops, commit_message=f"openmimic {v}: latest.json"))
           for f in files:                         # 로그인하지 않은 사용자가 실제로 받을 수 있는지
               with urllib.request.urlopen(urllib.request.Request(f["url"], method="HEAD"), timeout=60) as r:
@@ -309,7 +314,7 @@ jobs:
           else
             gh release create "v$VERSION" --repo "$REPO" --target "$GITHUB_SHA" --title "OpenMimic $VERSION" --notes-file notes.md
           fi
-          # 이전 버전 zip 은 위에서 지웠으므로 링크가 끊긴 예전 Release 도 지웁니다 (태그는 남김 — 그 시점의 소스)
+          # 위에서 zip 을 지운 버전은 링크가 끊기므로 그 Release 도 지웁니다 (태그는 남김 — 그 시점의 소스)
           gh release list --repo "$REPO" --limit 100 --json tagName --jq '.[].tagName' |
-            { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | { grep -vx "v$VERSION" || true; } |
+            { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | { grep -vxFf keep.txt || true; } |
             while read -r t; do gh release delete "$t" --repo "$REPO" --yes; done

@@ -809,8 +809,8 @@ Intel NPU·GPU 드라이버는 설치하지 않고 점검·안내만 합니다. 
 | `openmimic-<버전>-win64-nvidia.zip` | CUDA 13 | NVIDIA GPU |
 
 - **올리기**: 저장소 secret `HF_TOKEN`(write)을 등록하고 Actions → `windows-bundle` → Run workflow 에 버전(`0.1.0`)을 넣습니다.
-  Hugging Face `leeyunjai/openmimic` 의 `release/` 에 zip 과 `.sha256` 을 올리고, `latest.json` 을 바꾸고, 이전 버전 zip 을 지우고,
-  내려받기 링크를 적은 GitHub Release `v<버전>` 을 만들고, 링크가 끊긴 예전 Release 를 지웁니다(태그는 남김). GitHub Release 는 파일 하나가 2 GiB 를 못 넘어 zip 을 직접 붙이지 않습니다.
+  Hugging Face `leeyunjai/openmimic` 의 `release/` 에 zip 과 `.sha256` 을 올리고, `latest.json` 을 바꾸고, 최근 3개 버전만 남기고 오래된 zip 을 지우고,
+  내려받기 링크를 적은 GitHub Release `v<버전>` 을 만들고, zip 을 지운 버전의 Release 도 지웁니다(태그는 남김). 남길 개수는 workflow 의 `KEEP_VERSIONS`. GitHub Release 는 파일 하나가 2 GiB 를 못 넘어 zip 을 직접 붙이지 않습니다.
 - **시험 빌드**: 버전을 비우고 실행하거나 workflow 파일을 고쳐 `main` 에 올리면 업로드 없이 zip 이 artifact 로 5일간 남습니다.
 - **검사**: 만든 zip 을 한글·공백이 든 폴더에 새로 풀어, 인터넷을 막고 `OpenMimic.bat` 으로 켜서 화면을 열고, `ImportOldData.bat` 으로 예전 폴더 흉내에서 가져와 보고, 그 파이썬으로 `tests/` 를 돌립니다.
 - **구조**: 레포 파일 + `python\`(NuGet CPython + 패키지) + `data\torch`(ResNet18) + `openmimic_bundle.json`. `activate.ps1`·`openmimic.ps1` 은

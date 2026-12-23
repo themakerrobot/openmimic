@@ -127,13 +127,21 @@ def _running(tmp_path, fake_calls):
     return mon, robot, log
 
 
+def _until(cond, secs=5.0):
+    """고정 시간 대신 조건을 기다립니다 — 첫 Monitor 는 배경에서 cv2 를 불러와, 느린 디스크에서는 그동안 다른 스레드도 밀립니다."""
+    end = time.monotonic() + secs
+    while not cond() and time.monotonic() < end:
+        time.sleep(0.01)
+    return cond()
+
+
 def test_rollout_estop_releases_while_policy_is_computing(tmp_path, fake_motors):
     """제어 루프가 추론 계산에 묶여 있어도 곧바로 토크를 풀고, 그 뒤 통신은 하지 않습니다."""
     calls = []
     mon, robot, log = _running(tmp_path, calls)
     robot.get_observation()
     (tmp_path / "cmd").write_text("estop\n")
-    time.sleep(0.4)                                      # 루프는 '계산 중' — 팔 함수를 부르지 않음
+    assert _until(lambda: mon.status.get("estop"))       # 루프는 '계산 중' — 팔 함수를 부르지 않음
     assert not robot.bus.torque and not robot.bus.is_connected
     assert mon.shutdown_event.is_set() and mon.status["estop"] and not mon.status["estop_err"]
     n = len(calls)
@@ -151,8 +159,9 @@ def test_rollout_estop_waits_for_the_packet_in_flight(tmp_path, fake_motors):
     mon, robot, log = _running(tmp_path, calls)
     with mon.lock:
         (tmp_path / "cmd").write_text("estop\n")
-        time.sleep(0.2)
-        assert mon.estopped and robot.bus.torque
+        assert _until(lambda: mon.estopped)
+        time.sleep(0.1)
+        assert robot.bus.torque                          # 잠금을 쥔 동안은 풀지 않음
     mon.estop()                                          # main 이 먼저 와도 다 풀린 뒤에 돌아옴
     assert not robot.bus.torque and log.count("A.torque_off") == 1
     mon.stop()
@@ -162,7 +171,7 @@ def test_rollout_estop_reports_motor_that_did_not_answer(tmp_path, fake_motors):
     mon, robot, _ = _running(tmp_path, [])
     robot.bus.dead = ["elbow_flex"]
     (tmp_path / "cmd").write_text("estop\n")
-    time.sleep(0.3)
+    assert _until(lambda: mon.status.get("estop"))
     assert "전원" in mon.status["estop_err"]
     mon.stop()
 
