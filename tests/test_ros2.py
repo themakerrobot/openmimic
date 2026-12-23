@@ -86,6 +86,26 @@ def test_missing_package_leaves_the_control_tab_working(client, main_mod, monkey
     assert "cyclonedds" in html and "id=btrq" in html
 
 
+def test_every_adapter_is_used(monkeypatch):
+    """Hyper-V·WSL·VPN 어댑터가 있어도 실제 네트워크가 빠지지 않게 — 켜져 있는 것만, 기본 경로가 먼저, 4개까지."""
+    import socket
+
+    import psutil
+    nets = {"lo": ("127.0.0.1", True), "vEthernet (WSL)": ("172.20.0.1", True), "Wi-Fi": ("192.168.0.7", True), "꺼짐": ("10.0.0.9", False),
+            "직결": ("169.254.3.4", True), "VPN": ("10.8.0.2", True), "VM": ("192.168.56.1", True)}
+    monkeypatch.setattr(psutil, "net_if_stats", lambda: {k: SimpleNamespace(isup=u) for k, (_, u) in nets.items()})
+    monkeypatch.setattr(psutil, "net_if_addrs", lambda: {k: [SimpleNamespace(family=socket.AF_INET, address=a)] for k, (a, _) in nets.items()})
+
+    class Sock:
+        def __init__(self, *a): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def connect(self, a): pass
+        def getsockname(self): return ("192.168.0.7", 1)
+    monkeypatch.setattr(socket, "socket", Sock)
+    assert R.addresses() == ["192.168.0.7", "172.20.0.1", "10.8.0.2", "192.168.56.1"]
+
+
 @pytest.mark.skipif(bool(R.missing()), reason="cyclonedds 없음")
 def test_publish_and_receive(link):
     a = _arm(actual=dict.fromkeys(J, 45.0))

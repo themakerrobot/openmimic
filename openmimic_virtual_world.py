@@ -22,6 +22,7 @@ tools_virtualarm.py 가 가상 팔로워의 '몸' 으로 씁니다. 서보 프�
 모델: urdf/so101_new_calib.xml (TheRobotStudio SO-ARM100, Apache 2.0). 책상·물체·카메라는 불러올 때 붙입니다.
 """
 import math
+import re
 import threading
 from pathlib import Path
 
@@ -246,7 +247,10 @@ def _look_at(pos, target, up=(0, 0, 1)):
 def build_model(robot, task):
     import mujoco
     r = ROBOTS[robot]
-    spec = mujoco.MjSpec.from_file(str(r["mjcf"]))
+    # 파일은 여기서 읽어 넘깁니다 — MuJoCo 는 Windows 에서 한글이 든 경로(바탕 화면)의 파일을 못 엽니다
+    f = Path(r["mjcf"])
+    xml = f.read_text(encoding="utf-8")
+    spec = mujoco.MjSpec.from_string(xml, assets={n: (f.parent / n).read_bytes() for n in re.findall(r'<mesh\b[^>]*\bfile="([^"]+)"', xml)})
     spec.option.timestep = 0.002
     for g in spec.geoms:
         if g.classname.name == "collision":

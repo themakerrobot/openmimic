@@ -20,6 +20,7 @@ FILE = HOME / "openmimic_ros2.json"        # {"domain": 팀 번호}
 RATE_HZ = 30
 STATES, COMMANDS = "rt/joint_states", "rt/joint_commands"      # ROS2 토픽 /x 의 DDS 이름은 rt/x
 MAX_DOMAIN = 101                           # 이보다 크면 OS 가 임시로 쓰는 포트와 겹칩니다 (ROS2 문서의 안전한 범위)
+MAX_IFACES = 4                             # cyclonedds 가 한 번에 쓸 수 있는 어댑터 수
 
 _types = None
 
@@ -63,6 +64,37 @@ def _dds():
         _types = {"DomainParticipant": DomainParticipant, "Topic": Topic, "DataWriter": DataWriter, "DataReader": DataReader,
                   "Time": Time, "Header": Header, "JointState": JointState, "wqos": wqos, "rqos": rqos}
     return _types
+
+
+def addresses():
+    """이 PC 의 IPv4 주소 — 인터넷으로 나가는 어댑터가 맨 앞. 켜져 있는 것만, 루프백 제외."""
+    import socket
+
+    import psutil
+    up = {n for n, s in psutil.net_if_stats().items() if s.isup}
+    out = [a.address for n, addrs in psutil.net_if_addrs().items() if n in up for a in addrs
+           if a.family == socket.AF_INET and not a.address.startswith("127.")]
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))               # UDP 라 아무것도 보내지 않습니다 — 어느 어댑터를 쓸지만 물어봄
+            first = s.getsockname()[0]
+    except OSError:
+        first = ""
+    return sorted(dict.fromkeys(out), key=lambda ip: (ip != first, ip.startswith("169.254.")))[:MAX_IFACES]
+
+
+def open_domain(domain):
+    """DDS 설정. cyclonedds 는 어댑터를 하나만 고르는데 Hyper-V·WSL·VPN 이 있으면 엉뚱한 것을 고를 수 있어 모두 적어 줍니다.
+    CYCLONEDDS_URI 를 직접 정해 두었으면 그대로 둡니다. 반환값은 쓰는 동안 들고 있어야 합니다."""
+    ips = [] if os.environ.get("CYCLONEDDS_URI") else addresses()
+    if len(ips) < 2:
+        return None
+    from cyclonedds.domain import Domain
+    nets = "".join(f'<NetworkInterface address="{ip}"/>' for ip in ips)
+    try:
+        return Domain(domain, f"<CycloneDDS><Domain><General><Interfaces>{nets}</Interfaces></General></Domain></CycloneDDS>")
+    except Exception:       # noqa: BLE001 — 이 구성을 못 쓰면 cyclonedds 가 고르는 대로
+        return None
 
 
 def missing():
@@ -197,6 +229,7 @@ class Link:
         try:
             d = _dds()
             grip = gripper_range(self.k3, self.urdf)
+            dom = open_domain(domain)              # noqa: F841 — 들고 있는 동안만 설정이 유지됩니다
             dp = d["DomainParticipant"](domain)
             w = d["DataWriter"](dp, d["Topic"](dp, STATES, d["JointState"]), qos=d["wqos"])
             r = d["DataReader"](dp, d["Topic"](dp, COMMANDS, d["JointState"]), qos=d["rqos"])

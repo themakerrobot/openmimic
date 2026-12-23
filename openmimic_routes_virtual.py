@@ -174,15 +174,14 @@ def _leave():
     prev = (om.CFG.get("virtual") or {}).get("prev") or om.DEFAULT_ENV
     mine = om.env_name()
     for name in dict.fromkeys((prev, om.DEFAULT_ENV)):
-        try:
-            if name != mine and om._env_file(name).exists():
-                om.activate_env(name)
-                break
-        except ValueError:
-            continue
+        cfg = om.load_json(om._env_file(name), None) if name != mine else None
+        if isinstance(cfg, dict):                     # 전에 쓰던 설정 그대로 — 지금 검증에 걸리는 값이 있어도 지우지 않습니다
+            om._write_active_config(dict(cfg, env_name=name))
+            break
     else:                                             # 돌아갈 환경이 없으면 포트를 비운 기본 환경
         om._write_active_config(dict(json.loads(json.dumps(om.DEFAULT_CONFIG)), env_name=om.DEFAULT_ENV))
-        om.sync_active_env()
+        if not om._env_file(om.DEFAULT_ENV).exists():
+            om.sync_active_env()
     f = om._env_file(mine)
     if active(om.load_json(f, {})):                   # 가상 팔용으로 만든 파일일 때만
         P.unlink(f)

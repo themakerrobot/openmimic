@@ -261,14 +261,15 @@ ROS2 가 있는 쪽(Ubuntu PC 등)은 같은 네트워크에서 `ROS_DOMAIN_ID` 
 ```bash
 export ROS_DOMAIN_ID=0          # 화면의 팀 번호
 ros2 topic echo /joint_states
-ros2 topic pub --once /joint_commands sensor_msgs/msg/JointState "{name: [shoulder_pan], position: [0.3]}"
+ros2 topic pub --times 5 -r 5 /joint_commands sensor_msgs/msg/JointState "{name: [shoulder_pan], position: [0.3]}"
 ```
 
 - ⚠️ **ROS2 명령 받기** 를 켜면 토크가 켜지고, **같은 네트워크에서 팀 번호가 같은 사람은 누구나 팔을 움직일 수 있습니다**. 여러 팀이 있으면 팀마다 번호를 다르게 하고, 주변을 비운 뒤 켜세요
 - 슬라이더와 같은 속도 제한과 관절 한계가 걸립니다. **E-STOP** · 토크 끄기 · 서보 이상 · 탭 닫기에서 꺼지고, 리더 팔로우와 동시에 켤 수 없습니다
 - 관절 이름은 화면과 같습니다 (`shoulder_pan` … `gripper`). 양팔은 앞에 `left_` · `right_` 가 붙습니다
 - 제어 탭이 열려 있는 동안에만 됩니다. 가상 팔로도 됩니다
-- 다른 PC 에서 안 보이면 두 PC 의 팀 번호와 방화벽(UDP), 공유기의 기기 간 통신 차단을 확인하세요
+- 명령은 여러 번 보내세요. `--once` 는 두 PC 가 서로를 찾는 사이에 끝나 도착하지 않을 때가 있습니다
+- 다른 PC 에서 안 보이면 차례로 확인하세요 — ① 두 PC 의 팀 번호 ② 같은 공유기인지(손님용 Wi-Fi·기기 간 통신 차단은 안 됨) ③ Windows 방화벽에서 `python.exe` 의 개인·공용 네트워크 허용 ④ Wi-Fi 를 나중에 연결했으면 **ROS2로 내보내기** 를 껐다 켜기
 
 ![ROS2 연결](img/ros2.png)
 

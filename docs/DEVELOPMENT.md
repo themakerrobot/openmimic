@@ -844,16 +844,22 @@ Intel NPU·GPU 드라이버는 설치하지 않고 점검·안내만 합니다. 
 - 가상 데이터·모델인지는 카메라 이름(`observation.images.virtual_*`)으로 판단합니다 — 데이터셋 이름을 바꾸거나 다른 기기로 옮겨도 유지됩니다
 - 자동 시연 수집(`spec.virtual_auto`)은 에피소드마다 `reset` → 1초 대기 → 녹화와 함께 `demo` 를 보내고, 과제가 성공이 아니면 버립니다. 이어서 5번 실패하면 끝냅니다
 - 실행 판정(`VA.watch`)은 서버 스레드가 합니다. 큐브를 새로 놓은 횟수(`resets`)가 늘어난 뒤의 성공만 셉니다
+- 모델 파일은 Python 이 읽어 넘깁니다 — MuJoCo 는 Windows 에서 한글이 든 경로의 파일을 못 엽니다
 - Linux 에서 화면 없이 그릴 때 EGL → OSMesa 순으로 시험합니다(`P.setup_mujoco_gl`). PyOpenGL 4 는 mujoco 와 맞지 않아 `<4` 로 고정합니다
 
 ## ROS2 연결
 
 `openmimic_ros2.py` 가 ROS2 없이 cyclonedds(DDS)로 토픽을 직접 주고받습니다 — 토픽 이름은 앞에 `rt/`, 형식 이름은 `sensor_msgs::msg::dds_::JointState_`.
-ROS2 Jazzy(`rmw_fastrtps_cpp`, Linux)의 `ros2 topic list · echo · pub` 와 주고받는 것을 확인했습니다. Windows 와 두 대의 PC 사이는 확인 필요.
+ROS2 Jazzy(`rmw_fastrtps_cpp`, Linux)의 `ros2 topic list · echo · pub` 와 주고받는 것을 확인했습니다 — 같은 PC, 그리고 네트워크 네임스페이스로 나눈 두 쪽(veth)에서. Windows 는 CI 에서 한 PC 안의 송수신만 봅니다. 실제 PC 두 대(방화벽·공유기)는 확인 필요.
 
 - 제어 탭의 `ArmCtl` 을 그대로 씁니다. 보내기는 `actual`(보내는 동안만 `fb_hz` = 30), 받기는 `target` 에만 넣으므로 `step()` 의 속도 제한·관절 한계가 걸립니다
 - 받기는 `토크 켜짐 · 서보 이상 없음 · 리더 팔로우 아님` 일 때만 넣고, 숫자가 아닌 값과 모르는 이름은 버립니다. E-STOP 은 명령 스레드를 기다리지 않고 바로 끕니다
 - 라디안 변환은 화면 3D 와 같은 `kind3d()` 를 씁니다. OMX 그리퍼 범위(0~0.9 rad)는 추정값입니다 (확인 필요)
+- cyclonedds 는 어댑터를 하나만 골라 Hyper-V·WSL·VPN 이 있는 PC 에서 다른 PC 가 안 보일 수 있습니다. `open_domain()` 이 켜져 있는 IPv4 어댑터를
+  (기본 경로가 먼저) 최대 4개 적어 줍니다 — cyclonedds 의 한도. `CYCLONEDDS_URI` 를 직접 정하면 그 설정을 그대로 씁니다
+- 멀티캐스트가 막힌 네트워크에서는 양쪽에 상대 IP 를 적어야 합니다 (한쪽만 적으면 안 보임). OpenMimic 쪽
+  `CYCLONEDDS_URI="<CycloneDDS><Domain><Discovery><ParticipantIndex>auto</ParticipantIndex><Peers><Peer address='ROS2 PC'/></Peers></Discovery></Domain></CycloneDDS>"`,
+  ROS2 쪽 `ROS_STATIC_PEERS=<OpenMimic PC>`
 - 팀 번호는 0~101 만 받습니다 — 그보다 크면 OS 가 임시로 쓰는 포트와 겹칠 수 있습니다
 
 ## 테스트
@@ -891,7 +897,7 @@ ruff check --select F,E9 --exclude vendor .      # 이름 오류·문법 오류
 | `test_import_old.py` | 예전 폴더에서 가져오기 — 덮어쓰지 않음, 설정 백업, `last` 링크, 끊긴 뒤 이어하기, 켜져 있거나 공간이 모자라면 거부 |
 | `test_web_templates.py` | `web/` 조각 — `main.py`·경로 모듈의 모든 `WEB.render` 호출의 인자 이름 = 파일의 자리, 안 쓰는 파일 없음, 자리 채우기 규칙 |
 | `test_routes_modules.py` | 경로 모듈 — 모든 `om.X` 가 main 에 있음, `from main import` 없음, 모듈마다 경로가 한 덩어리로 한 번씩 붙음 |
-| `test_virtual_arm.py` | 가상 팔 — 꺼져 있을 때 아무것도 바꾸지 않음, 켜고 끄면 실제 환경이 그대로, 켜진 동안 막는 요청, 다시 켰을 때 복귀, 가상·실제 데이터 구분, 자동 판정, 화면 없이 물리만으로 자동 시연 성공(mujoco 가 있을 때) |
+| `test_virtual_arm.py` | 가상 팔 — 꺼져 있을 때 아무것도 바꾸지 않음, 켜고 끄면 실제 환경이 그대로, 켜진 동안 막는 요청, 다시 켰을 때 복귀, 가상·실제 데이터 구분, 자동 판정, 한글 경로의 모델로 자동 시연 성공(mujoco), 카메라 화면·리더 팔로우·큐브 성공(OpenGL — CI 는 `OPENMIMIC_TEST_GL=1` 과 Mesa) |
 | `test_ros2.py` | ROS2 — 3D 와 같은 단위 변환, 명령을 받지 않는 조건·한계 자르기, 양팔 이름, 팀 번호, cyclonedds 가 없을 때, 실제 주고받기(cyclonedds 가 있을 때) |
 | `test_get_scripts.py` | 한 줄 설치 — `get.sh`(Linux, root 아닐 때) · `get.ps1`(Windows, `iex`) 를 이 레포를 원격 삼아 설치 단계 없이: 받기·명령·바로 가기·다시 실행·고친 파일이 있으면 멈춤 |
 

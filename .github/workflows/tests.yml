@@ -68,8 +68,23 @@ jobs:
       - name: Lint (ruff F · E9)
         run: ruff check --select F,E9 --exclude vendor .
 
+      # 러너에는 그래픽 드라이버가 없습니다 — 가상 팔의 카메라 화면까지 보려고 소프트웨어 OpenGL 을 씁니다 (테스트에만)
+      - name: Software OpenGL (Mesa)
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            curl -sSfL -o mesa.7z "https://github.com/pal1000/mesa-dist-win/releases/download/$MESA/mesa3d-$MESA-release-msvc.7z"
+            7z x -bso0 -bsp0 mesa.7z -o../mesa
+            cp ../mesa/x64/*.dll "$(dirname "$(python -c 'import sys; print(sys.executable)' | tr '\\' '/')")/"
+            rm mesa.7z
+          else
+            sudo apt-get install -y -qq libosmesa6 libegl1 libgl1
+          fi
+        env:
+          MESA: "26.0.3"
+
       - name: Tests
         env:
+          OPENMIMIC_TEST_GL: "1"
           PYTHONIOENCODING: utf-8
           PYTHONUTF8: "1"
         run: python -m pytest -q -ra

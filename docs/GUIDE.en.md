@@ -263,14 +263,15 @@ On the ROS2 side (an Ubuntu PC, for example), use the same network and set `ROS_
 ```bash
 export ROS_DOMAIN_ID=0          # the team number on the screen
 ros2 topic echo /joint_states
-ros2 topic pub --once /joint_commands sensor_msgs/msg/JointState "{name: [shoulder_pan], position: [0.3]}"
+ros2 topic pub --times 5 -r 5 /joint_commands sensor_msgs/msg/JointState "{name: [shoulder_pan], position: [0.3]}"
 ```
 
 - ⚠️ **Accept ROS2 commands** turns torque on, and **anyone on the same network with the same team number can move the arm**. Give each team its own number and clear the area first
 - The same speed limit and joint limits as the sliders apply. It turns off on **E-STOP**, torque off, a servo fault or when the tab closes, and cannot be used together with leader follow
 - Joint names are the ones on the screen (`shoulder_pan` … `gripper`). Two arms get a `left_` · `right_` prefix
 - It works only while the Control tab is open, and with the virtual arm too
-- If another PC does not see it, check the team number on both, the firewall (UDP) and client isolation on the router
+- Send a command more than once. `--once` can finish while the two PCs are still finding each other, and the command is lost
+- If another PC does not see it, check in order — ① the team number on both ② the same router (guest Wi-Fi and client isolation do not work) ③ `python.exe` allowed for private and public networks in the Windows firewall ④ if Wi-Fi was connected later, turn **Publish to ROS2** off and on
 
 ![ROS2 connection](img/ros2.png)
 

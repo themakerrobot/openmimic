@@ -1,6 +1,7 @@
 """가상 팔 — 기존 기능과 섞이지 않는지. MuJoCo 없이도 됩니다 (팔 프로세스는 물리 없이 띄움)."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -44,11 +45,12 @@ def test_off_by_default_changes_nothing(main_mod, client):
     assert _post(client, "/api/virtual/cmd", {"cmd": "reset"}).status_code == 400
 
 
-def test_on_and_off_restores_the_real_environment(main_mod, client, va):
+@pytest.mark.parametrize("port", ["COM7", "/dev/openmimic-test"])       # 하나는 이 OS 의 검증에 걸리는 값 — 그래도 그대로 돌아와야 함
+def test_on_and_off_restores_the_real_environment(main_mod, client, va, port):
     import serial
     om, real = main_mod, serial.Serial
     cfg = json.loads(json.dumps(om.CFG))
-    cfg["arms"][0]["follower_port"] = "/dev/openmimic-test"
+    cfg["arms"][0]["follower_port"] = port
     om._write_active_config(cfg)
     name = om.env_name()
     before = json.loads(json.dumps(om.CFG))
@@ -62,7 +64,7 @@ def test_on_and_off_restores_the_real_environment(main_mod, client, va):
     for p in ("/", "/setup", "/setup/wizard", "/control", "/collect", "/rollout", "/train", "/jobs"):
         html = client.get(p).text
         assert "class=vabar" in html and "b-virtual" in html, p
-    assert "/dev/openmimic-test" not in client.get("/setup").text
+    assert port not in client.get("/setup").text.split("</style>")[-1]
     # 실제 팔 설정을 바꾸는 요청은 막습니다
     for path in sorted(va.LOCKED):
         r = _post(client, path, {"name": name, "robot": "omx", "mode": "bimanual"})
@@ -140,12 +142,18 @@ def test_rollout_is_judged_by_the_server(main_mod, monkeypatch, tmp_path, task, 
     assert killed == (["j"] if expect == ["success"] and not mine else [])
 
 
-def test_auto_demo_moves_the_cube_in_simulation(monkeypatch):
-    """물리만 — 화면(OpenGL) 없이도 자동 시연 궤적이 큐브를 초록 칸에 놓는지."""
+def test_auto_demo_moves_the_cube_in_simulation(monkeypatch, tmp_path):
+    """물리만 — 화면(OpenGL) 없이도 자동 시연 궤적이 큐브를 초록 칸에 놓는지. 모델은 한글·공백이 든 폴더에서 읽습니다."""
     pytest.importorskip("mujoco")
     monkeypatch.setenv("MUJOCO_GL", "disable")
     import openmimic_virtual_world as W
     monkeypatch.setattr(W, "gl_ready", lambda: True)
+    here = tmp_path / "바탕 화면"
+    here.mkdir()
+    src = W.ROBOTS["so101"]["mjcf"]
+    for f in (src, *src.parent.glob("*.stl")):
+        shutil.copy(f, here)
+    monkeypatch.setitem(W.ROBOTS["so101"], "mjcf", here / src.name)
     w = W.World(seed=3)
     pts = w.plan_demo()
     assert not w.state()["success"]
@@ -155,6 +163,53 @@ def test_auto_demo_moves_the_cube_in_simulation(monkeypatch):
         w.step(0.02)
         t += 0.02
     assert w.success
+
+
+def test_cube_task_with_cameras_and_leader_follow(main_mod, client, monkeypatch):
+    """물리 · 카메라 렌더링 · 제어 탭의 리더 팔로우까지 실제로. OpenGL 이 없는 PC 는 건너뜁니다 (CI 는 OPENMIMIC_TEST_GL=1 로 강제)."""
+    pytest.importorskip("mujoco")
+    import cv2
+    import numpy as np
+    om, VA = main_mod, main_mod.VA
+    keep = json.loads(json.dumps(om.CFG))
+    monkeypatch.delenv("MUJOCO_GL", raising=False)
+    try:
+        VA.start("so101", "single")
+        if not VA.physics():
+            assert not os.environ.get("OPENMIMIC_TEST_GL"), "MuJoCo 화면을 만들지 못했습니다"
+            pytest.skip("OpenGL 없음")
+        for name in ("top", "wrist"):
+            cap, end = cv2.VideoCapture(f"virtual://cam_{name}"), time.monotonic() + 20
+            while True:
+                ok, img = cap.read()
+                b, g, r = (img[..., i].astype(int) for i in range(3))
+                green = int(np.sum((g > r + 40) & (g > b + 40)))
+                if (ok and img.std() > 10 and (name == "wrist" or green > 50)) or time.monotonic() > end:
+                    break
+            cap.release()
+            assert img.std() > 10 and (name == "wrist" or green > 50), (name, img.std(), green)      # top 에는 초록 칸이 보여야 함
+        n = VA.state()["task"]["resets"]
+        with client.websocket_connect("/ws/control", headers=ORIGIN) as ws:
+            def until(cond, secs):
+                end = time.monotonic() + secs
+                while time.monotonic() < end:
+                    m = ws.receive_json()
+                    if cond(m):
+                        return True
+                return False
+            assert until(lambda m: m["type"] == "state" and m["arms"]["main"]["actual"], 20)
+            ws.send_json({"type": "follow", "on": True})
+            assert until(lambda m: m["type"] == "state" and m["arms"]["main"]["follow"], 10)
+            assert _post(client, "/api/virtual/cmd", {"cmd": "demo"}).status_code == 200
+            assert until(lambda m: VA.state()["task"]["success"], 60), VA.state()["task"]
+        assert VA.state()["task"]["resets"] >= n
+    finally:
+        end = time.monotonic() + 10
+        while om.robot_busy() and time.monotonic() < end:
+            time.sleep(0.1)
+        VA.stop()
+        om._write_active_config(keep)
+        om.sync_active_env()
 
 
 def test_english_message_has_no_stray_space(main_mod):
