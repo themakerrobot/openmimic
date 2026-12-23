@@ -18,7 +18,7 @@ JOBS_RECENT = 10        # 작업 탭에 펼쳐 보이는 끝난 작업 수 — �
 
 @app.get("/jobs", response_class=HTMLResponse)
 def jobs_page():
-    jobs = [j for j in om.jobs_index() if j["kind"] != "sim"]       # 예전 판의 가상 장치 작업은 숨김
+    jobs = [j for j in om.jobs_index() if j["kind"] not in ("sim", "virtual")]     # 가상 팔은 아래 막대에 표시 (sim = 예전 판)
     jobs.sort(key=lambda j: j.get("started", ""), reverse=True)
     live = [j for j in jobs if j["alive"]]
     done = [j for j in jobs if not j["alive"]]

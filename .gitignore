@@ -31,7 +31,14 @@ openmimic_allowed_hosts.txt
 # 이 기기 설정을 백업하고 싶으면 이 줄을 지우고 커밋하세요.
 openmimic_config.json
 
-# 가상 팔 (tools_simarms.py 실행 중에만 생김)
+# 가상 팔 (켜져 있는 동안에만 생김) · ROS2 팀 번호
+openmimic_virtual/
+openmimic_virtual.json
+openmimic_virtual.tmp
+openmimic_ros2.json
+openmimic_ros2.tmp
+
+# 예전 판의 가상 장치
 openmimic_sim/
 openmimic_sim.json
 openmimic_sim.tmp

@@ -5,7 +5,8 @@
 한 코드베이스로 Ubuntu 22.04 / 24.04 / 26.04 와 Windows 10 / 11 에서 돌도록 바꾼 내용, 확인한 것과 못 한 것을 모았습니다.
 
 > 포팅 뒤 가상 장치 기능(가상 팔·가상 카메라·MuJoCo 물리 시뮬레이션 — `tools_simarms.py`, `openmimic_fakeserial.py`,
-> `openmimic_simcam.py`, `openmimic_mujoco.py`)은 제거했습니다. 아래에서 가상 장치를 다룬 항목은 포팅 당시의 기록입니다.
+> `openmimic_simcam.py`, `openmimic_mujoco.py`)은 제거했습니다. 아래에서 가상 장치를 다룬 항목은 포팅 당시의 기록이고,
+> 지금의 가상 팔(`tools_virtualarm.py`)은 [DEVELOPMENT.md](DEVELOPMENT.md#가상-팔) 를 보세요.
 
 **요약**
 

@@ -125,6 +125,8 @@ apt_one() {   # apt_one 이름 [대체이름…] — 앞에서부터 처음 설�
 }
 for p in git curl build-essential pkg-config libgl1 v4l-utils; do apt_one "${p}"; done
 apt_one libglib2.0-0t64 libglib2.0-0
+# 가상 팔의 카메라 그림 — GPU 가 있으면 EGL, 없으면 OSMesa(CPU) 로 그립니다
+apt_one libegl1; apt_one libosmesa6
 
 # 시리얼(모터 보드)·카메라 권한. udev 심볼릭 링크는 만들지 않습니다 — 포트는 웹 셋업 화면에서 지정합니다.
 sudo usermod -aG dialout,video "${USER}" || true
@@ -261,6 +263,10 @@ pip install "av>=15.0.0,<16.0.0"
 log "4-2. OpenMimic 의존성"
 # websockets: Control 탭(/ws/control)이 WebSocket 을 씁니다. uvicorn 만 깔면 WebSocket 이 404 로 거부됩니다
 pip install "fastapi<1.0" uvicorn "websockets>=12"
+# 가상 팔의 물리 시뮬레이션(mujoco)과 ROS2 연결(cyclonedds) — 없어도 나머지는 그대로 동작하므로 실패하면 알리기만 합니다
+# PyOpenGL 4 는 Linux 에서 mujoco 그림 그리기가 깨집니다
+pip install "mujoco>=3.2,<4" "PyOpenGL<4" || warn "mujoco 설치 실패 — 가상 팔은 켜지지만 큐브 과제가 없습니다"
+pip install "cyclonedds==11.1.1" || warn "cyclonedds 설치 실패 — ROS2 연결을 쓸 수 없습니다 (Jetson 은 미리 만든 패키지가 없습니다)"
 
 log "4-3. 플러그인 — 양팔 OMX (bi_omx_follower / bi_omx_leader) · ACT2 정책 (act2)"
 # lerobot 에 없는 것들을 이 레포의 plugins/ 에서 설치합니다. 설치된 패키지 이름이

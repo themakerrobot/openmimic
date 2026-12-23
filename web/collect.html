@@ -13,17 +13,17 @@
         <input id=name placeholder="@@name_hint@@" value="@@name_value@@" size=22></label>
       <label class=f id=f_resume style="display:none">이어서 수집할 데이터셋
         <select id=resume_ds>@@resume_opts@@</select></label>
-      <label class=f>목표 에피소드 수 <input id=neps value=50 size=5></label>
-      <label class=f>에피소드 최대(초) <input id=ept value=30 size=5></label>
+      <label class=f>목표 에피소드 수 <input id=neps value=@@neps@@ size=5></label>
+      <label class=f>에피소드 최대(초) <input id=ept value=@@ept@@ size=5></label>
       <label class=f title="0 이면 매번 녹화 시작을 누릅니다. 0 보다 크면 에피소드를 저장(또는 버림)한 뒤 이 시간 동안 대기하며 물체·자세를 되돌리고, 다음 녹화를 자동으로 시작합니다">리셋 시간(초, 0 은 직접 시작) <input id=rst value=0 size=4></label>
       <label class=f style="flex:1;min-width:260px">태스크 설명
         <input id=task value="@@task0@@"></label>
     </div>
-    <p><label title="끄면 에피소드마다 카메라 프레임을 PNG 로 쓴 뒤 저장할 때 한꺼번에 압축합니다 (카메라 3대 30초 에피소드면 수십 초 대기)">
+@@virtual_auto@@    <p><label title="끄면 에피소드마다 카메라 프레임을 PNG 로 쓴 뒤 저장할 때 한꺼번에 압축합니다 (카메라 3대 30초 에피소드면 수십 초 대기)">
       <input type=checkbox id=stream @@stream_checked@@>
       <b>녹화하면서 바로 영상 압축</b> — 에피소드 저장이 거의 바로 끝납니다. CPU 가 못 따라가 프레임이 빠지면 그 에피소드는 저장하지 않고 버립니다</label></p>
     <div class=formfoot><button class="arm big" id=bstart onclick="startRec(this)" @@start_disabled@@>수집 시작</button>
-    <p class=muted><b>시작하면 팔로워가 리더 자세로 움직입니다</b> — 두 팔을 비슷하게 두고 주변을 비우세요.<br>
+    <p class=muted id=manualnote><b>시작하면 팔로워가 리더 자세로 움직입니다</b> — 두 팔을 비슷하게 두고 주변을 비우세요.<br>
     <b>자동으로 녹화되지 않습니다.</b> 시작하면 <b>대기</b> 상태로 들어가고,
     그 화면에서 <b>녹화 시작</b>을 눌러야 그때부터 기록됩니다. 한 에피소드를 끝낼 때마다 다시 대기로 돌아옵니다.<br>
     목표 에피소드 수는 진행률 표시용입니다 — 도달해도 멈추지 않으니 <b>수집 끝내기</b>로 마치세요.
@@ -32,6 +32,13 @@
     </div></div>
     <script>
     const RESUME=@@resume@@;
+    {                                      // 자동 시연으로 모을 때는 손으로 녹화하는 안내가 맞지 않습니다
+      const va=document.getElementById('virtual_auto'), note=document.getElementById('manualnote');
+      if(va){ const manual=note.innerHTML;
+        va.onchange=()=>{ if(va.checked) note.textContent='시작하면 녹화·저장·다음 에피소드가 저절로 이어집니다. 중간에 그만두려면 수집 끝내기를 누르세요.';
+          else note.innerHTML=manual; };
+        va.onchange(); }
+    }
     if(RESUME){
       addEventListener('DOMContentLoaded',()=>{
         document.getElementById('mode').value='resume'; modeSw();
@@ -58,6 +65,7 @@
         num_episodes:document.getElementById('neps').value,
         episode_time_s:document.getElementById('ept').value,
         reset_time_s:document.getElementById('rst').value,
+        virtual_auto:!!document.getElementById('virtual_auto')?.checked,
         streaming_encoding:document.getElementById('stream').checked,
         task:document.getElementById('task').value};
       const r=await fetch('/api/record',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});

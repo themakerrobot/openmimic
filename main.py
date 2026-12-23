@@ -434,7 +434,8 @@ _START_PATHS = {"/api/record", "/api/rollout", "/api/train", "/api/setup/probe",
                 "/api/envs/rename", "/api/envs/delete", "/api/hub/push", "/api/hub/pull",
                 "/api/projects/save", "/api/projects/activate", "/api/projects/delete",
                 # 데이터셋·모델을 바꾸는 요청 — 확인(사용 중인가)과 실행 사이에 다른 시작 요청이 끼지 않게
-                "/api/train/resume", "/api/delete_checkpoint"}
+                "/api/train/resume", "/api/delete_checkpoint",
+                "/api/virtual/start", "/api/virtual/stop"}
 _START_PREFIXES = ("/api/install/", "/api/dataset/repair/", "/api/delete/", "/api/delete_dataset/",
                    "/api/rename_dataset/")
 _START_GATE = asyncio.Lock()
@@ -447,6 +448,8 @@ async def guard_middleware(request: Request, call_next):
     if request.method == "POST":
         if not _same_origin(request.headers):
             return JSONResponse({"error": "다른 사이트에서 온 요청은 받지 않습니다"}, status_code=403)
+        if request.url.path in VA.LOCKED and VA.active():     # 가상 팔을 쓰는 동안 실제 팔 설정이 바뀌지 않게
+            return JSONResponse({"error": VA.LOCK_MSG}, status_code=400)
         if request.url.path in _START_PATHS or request.url.path.startswith(_START_PREFIXES):
             async with _START_GATE:
                 return await call_next(request)
@@ -760,6 +763,8 @@ def list_envs():
     out = []
     for f in sorted(ENV_DIR.glob("*.json")):
         cfg = load_json(f, None)
+        if isinstance(cfg, dict) and VA.active(cfg) and f.stem != env_name():
+            continue                      # 가상 팔용 환경은 쓰는 동안에만 보입니다
         if isinstance(cfg, dict) and safe_name(f.stem):
             out.append(_env_summary(f.stem, cfg, f.stat().st_mtime))
     return out
@@ -863,7 +868,7 @@ def create_env(name, robot, mode, task=""):
 
 def leave_old_sim_env():
     """예전 판의 가상 장치 환경(포트 sim://…)이 사용 중이면 그 전에 쓰던 환경으로 돌아갑니다.
-    돌아갈 환경이 없으면 포트를 비운 기본 환경으로 둡니다 (가상 장치 기능은 없어졌습니다)."""
+    돌아갈 환경이 없으면 포트를 비운 기본 환경으로 둡니다. 지금의 가상 팔(virtual://…)은 VA.boot() 이 처리합니다."""
     if not any(str(a.get(f"{r}_port") or "").startswith("sim://") for a in ARM_CFGS.values()
                for r in ("follower", "leader")):
         return
@@ -922,6 +927,9 @@ def save_projects(d):
 
 
 def active_project():
+    """열린 프로젝트 (이름, 내용). 가상 팔을 쓰는 동안은 없음으로 봅니다 — 가상 데이터가 실제 프로젝트에 섞이지 않게."""
+    if VA.active():
+        return "", None
     d = load_projects()
     name = d["active"]
     return (name, d["projects"][name]) if name else ("", None)
@@ -1073,6 +1081,7 @@ def list_datasets(sizes=False):
                             "frames": info.get("total_frames", "?"),
                             "fps": info.get("fps", "?"),
                             "robot_type": info.get("robot_type", ""),
+                            "virtual": VA.is_virtual_dataset(info),
                             "version": info.get("codebase_version", "?"),
                             "bytes": nbytes, "files": nfiles})
     return out
@@ -1890,6 +1899,7 @@ class ArmCtl:
         self.limits = {}
         self.err = ""
         self.follow = False
+        self.fb_hz = None  # 실측을 읽는 주기 — ROS2 로 내보내는 동안만 높입니다 (None = FEEDBACK_HZ)
         self.track = {}    # 명령(cmd) 대비 실측 오차 — 서보가 실제로 따라오는지
         self.track_since = {}  # 관절별로 오차가 기준을 넘기 시작한 시각 (계속 넘는 동안만 유지)
         self.cmd_log = collections.deque()   # 최근 TRACK_LAG_S 동안의 (시각, 명령)
@@ -2024,7 +2034,7 @@ class ArmCtl:
                             if n in CTL_JOINTS:
                                 self.target[n] = v
                     self.step()
-                    if t0 - last_fb > 1.0 / FEEDBACK_HZ:
+                    if t0 - last_fb > 1.0 / (self.fb_hz or FEEDBACK_HZ):
                         self.actual = self.read()
                         last_fb = t0
                         # 서보가 명령을 실제로 따라오는지. 벌어져 있으면 막혔거나
@@ -2314,12 +2324,17 @@ def serial_path_ok(p):
 
 
 def port_present(port):
-    """지정한 포트가 지금 연결돼 있는지 (Windows 는 by-id·USB 위치로 COM 을 찾을 수 있는지)."""
+    """지정한 포트가 지금 연결돼 있는지 (Windows 는 by-id·USB 위치로 COM 을 찾을 수 있는지, 가상 팔은 켜져 있는지)."""
+    if P.is_virtual(port):
+        return VA.VS.port_alive(port)
     return P.port_exists(port)
 
 
 def list_serial_ports():
-    """시리얼 후보 나열. udev 심볼릭 링크가 전혀 없어도 동작합니다 (장치 목록은 openmimic_platform)."""
+    """시리얼 후보 나열. udev 심볼릭 링크가 전혀 없어도 동작합니다 (장치 목록은 openmimic_platform).
+    가상 팔을 쓰는 동안은 가상 보드만 — 실제 보드와 섞여 잘못 고르지 않게."""
+    if VA.active():
+        return VA.ports()
     used = {}
     for side, arm in ARM_CFGS.items():
         for role in ("follower", "leader"):
@@ -2957,7 +2972,7 @@ def setup_needed_html():
 # 상단 작업 표시에 쓰는 작업 종류 이름 (영어 화면은 사전의 <span class=jobk>…</span> 항목으로 바뀝니다)
 JOB_KIND_LABEL = {"record": "수집", "train": "학습", "cloudtrain": "클라우드 학습", "rollout": "실행", "replay": "재생", "control": "제어",
                   "setup": "포트 감시", "hub": "허브", "install": "설치", "ovconvert": "OpenVINO 변환",
-                  "repair": "복구", "delete": "삭제", "dsedit": "데이터셋 편집"}
+                  "repair": "복구", "delete": "삭제", "dsedit": "데이터셋 편집", "virtual": "가상 팔"}
 
 
 def row_menu(items):
@@ -3074,7 +3089,7 @@ BRAND_ARM = ('<svg width=26 height=26 viewBox="0 0 24 24" fill=none stroke=curre
 def nav_html(active=""):
     """상단바: 브랜드 · 큰 탭 4개 | 열린 프로젝트 칩 · (문제일 때만) 포트 미설정 · (실행 중일 때만) 작업 표시 · ☰ 메뉴.
     프로젝트 목록은 칩, 작업 목록·한/영·전체화면은 ☰ 메뉴, 허브는 데이터 › 허브 하위 탭에 있습니다."""
-    running = [j for j in jobs_index() if j["alive"] and j["kind"] != "sim"]     # 예전 판의 가상 장치 작업은 숨김
+    running = [j for j in jobs_index() if j["alive"] and j["kind"] not in ("sim", "virtual")]     # 가상 팔은 아래 막대에 표시 (sim = 예전 판)
     if any_arm_connected():
         running = [{"id": "manual-control", "kind": "control"}] + running
     pname, _ = active_project()
@@ -3082,6 +3097,8 @@ def nav_html(active=""):
     right = (f'<a href="/projects" class=chip title="열린 프로젝트 — 누르면 프로젝트 목록 (장비 구성: {esc(env_name())})">'
              f'<span class="badge{" b-run" if pname else ""}">{esc(pname) if pname else "프로젝트 없음"}'
              f'<span class=chipsub> · {esc(kind()["label"])} {arms}</span></span></a>')
+    if VA.active():
+        right = VA.chip_html()         # 프로젝트 대신 — 실제 팔이 아니라는 표시
     if not ports_configured():         # 문제가 있을 때만 뜨는 칩
         right += '<a href="/setup/wizard" title="셋업 마법사에서 포트를 정하세요"><span class="badge b-warn">포트 미설정</span></a>'
     right += update_chip()             # 새 버전이 있을 때만
@@ -3117,7 +3134,7 @@ def nav_html(active=""):
     live = ' armlive' if any(j["kind"] in ARM_JOB_KINDS for j in running) else ""     # 팔이 움직이는 중 — 노란 띠
     return (f'<div class="appbar{live}"><div class=brand><a href="/">{BRAND_ARM}OpenMimic</a></div>'
             f'<div class=nav>{tabs}</div><div class=statuscluster>{right}</div>{menu}</div>' + sub
-            + (f'<div class=warnbar>{esc(calib_root_warning())}</div>' if calib_root_warning() else ''))
+            + (f'<div class=warnbar>{esc(calib_root_warning())}</div>' if calib_root_warning() else '') + VA.bar_html())
 
 
 # ----------------------------- PWA / 키오스크 -------------------------------
@@ -3389,6 +3406,8 @@ def policy_fit(rel):
     feats = cfg.get("input_features") or {}
     errs, warns = [], []
     pre = "observation.images."
+    if VA.model_mismatch(rel):
+        errs.append(VA.model_mismatch(rel))
     rmap, note = rollout_rename_map(rel)
     inv = {v: k[len(pre):] for k, v in rmap.items()}          # 정책 카메라 키 → 내 카메라 이름
     if note:
@@ -4549,6 +4568,9 @@ def worker_record(jid):
     logging.getLogger("lerobot.datasets.video_utils").addHandler(_DropCounter())
     j = load_json(JOB_DIR / f"{jid}.json", {})
     spec = j.get("spec") or {}
+    if spec.get("virtual"):
+        VA.hooks(True)           # 가상 팔의 포트·카메라 (실제 팔에서는 아무것도 바꾸지 않음)
+    demo = bool(spec.get("virtual_auto"))     # 가상 리더의 자동 시연으로 모으기
     rd = run_dir(jid)
     rd.mkdir(parents=True, exist_ok=True)
     status = {"phase": "starting", "episode": None, "recorded": 0,
@@ -4801,9 +4823,14 @@ def worker_record(jid):
                 recorded = 0
                 last = ""
                 first = True
+                misses = 0                           # 자동 시연이 이어서 실패한 횟수
                 while not events["stop_recording"]:
+                    if demo:
+                        if recorded >= int(spec["num_episodes"]) or misses >= 5:
+                            break
+                        VA.send("reset")             # 큐브를 새로 놓고 나서 녹화를 시작합니다
                     # 첫 에피소드는 사람이 '녹화 시작' 을 누를 때까지, 그다음부터는 리셋 시간이 있으면 그만큼 기다렸다 자동으로
-                    idle(last, 0 if first else rst)
+                    idle(last, 0 if first and not demo else rst)
                     first = False
                     if events["stop_recording"]:
                         break
@@ -4811,6 +4838,8 @@ def worker_record(jid):
                     put(phase="record", episode=dataset.num_episodes, recorded=recorded,
                         t0=time.time(), phase_len=ept, auto=False, last="")
                     logging.info(f"Recording episode {dataset.num_episodes}")
+                    if demo:
+                        VA.send("demo")
                     record_loop(robot=robot, events=events, fps=fps,
                                 teleop_action_processor=tap, robot_action_processor=rap,
                                 robot_observation_processor=rop, teleop=teleop, dataset=dataset,
@@ -4824,6 +4853,14 @@ def worker_record(jid):
                         dataset.clear_episode_buffer()
                         last = "버림"
                         continue
+                    if demo:
+                        time.sleep(0.7)              # 상태 파일은 0.5초마다 새로 써집니다
+                        if not (VA.state().get("task") or {}).get("success"):
+                            misses += 1
+                            dataset.clear_episode_buffer()
+                            last = "버림 — 자동 시연이 큐브를 놓지 못함"
+                            continue
+                        misses = 0
                     # 시작 직후 바로 '저장하고 다음' → 프레임 0개. save_episode 가 예외를 내므로 건너뜁니다
                     if not dataset.has_pending_frames():
                         dataset.clear_episode_buffer()
@@ -4919,12 +4956,14 @@ import openmimic_routes_run  # noqa: E402,F401
 import openmimic_routes_control  # noqa: E402,F401
 import openmimic_routes_setup  # noqa: E402,F401
 import openmimic_routes_jobs  # noqa: E402,F401
+import openmimic_routes_virtual as VA  # noqa: E402  (가상 팔 — 꺼져 있으면 아무것도 바꾸지 않음)
 
 
 if __name__ == "__main__":
     if len(sys.argv) >= 4 and sys.argv[1] == "--worker":
         sys.exit(worker_main(sys.argv[2], sys.argv[3]))
     leave_old_sim_env()
+    VA.boot()
     start_update_checker()
     print(f"data : {DATA_ROOT}\nouts : {OUT_ROOT}\njobs : {JOB_DIR}\nrun  : {RUN_DIR}")
     print(f"conf : {CONFIG_FILE}  (mode={CFG['mode']}, arms={SIDES}, cams={list(CAM_SPECS)})")

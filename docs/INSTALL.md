@@ -130,7 +130,8 @@ sleep 3; tail -f lerobot_conda.log      # "=== 완료 ===" 가 나올 때까지
 ```
 
 conda 환경, PyTorch, lerobot(고정 커밋 `e40b58a`), SO-ARM101 용 Feetech · OMX 용 Dynamixel 패키지, 양팔 OMX 플러그인,
-Diffusion·SmolVLA 패키지까지 설치합니다. 기기 종류는 자동으로 고릅니다.
+Diffusion·SmolVLA 패키지, 가상 팔(`mujoco`)과 ROS2 연결(`cyclonedds`)까지 설치합니다. 마지막 둘은 설치에 실패해도 나머지는 그대로 동작합니다
+(`cyclonedds` 는 Jetson 용으로 미리 만든 패키지가 없어 Thor 에서는 ROS2 연결을 쓸 수 없습니다). 기기 종류는 자동으로 고릅니다.
 
 | 플랫폼 | 고르는 조건 | PyTorch | 추론 |
 |---|---|---|---|
@@ -277,6 +278,9 @@ pip install --no-deps -e plugins/lerobot_policy_act2
 # (torch 를 고정해 둬야 Thor·XPU 의 전용 torch 휠이 PyPI 판으로 바뀌지 않습니다)
 python -c "import torch,torchvision;print(f'torch=={torch.__version__}\ntorchvision=={torchvision.__version__}')" > /tmp/torch-pin.txt
 (cd lerobot-src && pip install -c /tmp/torch-pin.txt -e ".[diffusion,smolvla]")
+# 가상 팔의 큐브 과제 · ROS2 연결을 처음 쓸 때 한 번만 (Ubuntu 는 sudo apt install libegl1 libosmesa6 도)
+pip install "mujoco>=3.2,<4" "PyOpenGL<4"
+pip install "cyclonedds==11.1.1"
 # Intel 기기에서 OpenVINO 를 처음 쓸 때 한 번만
 pip install "openvino>=2025.4" "nncf>=2.19"
 ```

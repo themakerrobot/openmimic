@@ -9,3 +9,6 @@ The URDF and STL mesh files in this directory are derived from the
 
 Modifications: file layout flattened and mesh path prefixes removed
 for use with the OpenMimic URDF viewer.
+
+`so101_new_calib.xml` (MuJoCo model used by the virtual arm) comes from the same
+repository and license; only the mesh path was changed.

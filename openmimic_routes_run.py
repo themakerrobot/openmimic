@@ -74,7 +74,7 @@ def api_rollout_status(jid: str):
     tail = om.log_tail(jid)
     hint = om.failure_hint(tail) if (not alive and st.get("phase") in ("error", "ended")) or st.get("phase") == "error" else ""
     return {"alive": alive, "status": st, "tail": tail, "ckpt": rel, "hint": hint,
-            "engine": rollout_engine_label(j), "started": j.get("started"),
+            "engine": rollout_engine_label(j), "started": j.get("started"), "virtual": om.VA.judged(j, mine),
             "trials": {"run": {"n": len(mine), "ok": sum(1 for x in mine if x["result"] == "success")},
                        "ckpt": om.trial_summary(rel, trials)}}
 
@@ -275,9 +275,10 @@ async def api_rollout(req: Request):
     if busy:
         return JSONResponse({"error": f"{busy['id']} 실행 중 — 종료 후 시작하세요"}, status_code=400)
     try:
-        jid = om.start_job("rollout", argv)
+        jid = om.start_job("rollout", argv, spec=om.VA.rollout_spec(dur))
     except om.JobStartError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
+    om.VA.start_watch(jid, rel)                 # 가상 팔의 큐브 과제면 성공·실패를 스스로 적습니다
     return {"ok": True, "job": jid, "warn": pwarn}
 
 
@@ -290,6 +291,8 @@ def _replay_check(ds, ep):
         return 0, "데이터셋 없음"
     info = om.load_json(om.DATA_ROOT / ds / "meta/info.json", {})
     n = int(info.get("total_episodes") or 0)
+    if om.VA.dataset_mismatch(info):
+        return n, om.VA.dataset_mismatch(info)
     if not isinstance(ep, int) or isinstance(ep, bool) or not 0 <= ep < n:
         return n, f"에피소드 번호가 범위 밖입니다 (0~{n - 1})"
     rt = info.get("robot_type", "")

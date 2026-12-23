@@ -43,6 +43,7 @@ tr.best td{background:var(--ok-bg)}
 <h2>셋업 마법사</h2>
 <p class=muted style="max-width:900px">팔(보드) 하나씩 <b>포트 찾기 → 진단 → 캘리브레이션 → 확인</b> 순서로 안내합니다.
 모터를 구동하는 단계는 없습니다 — 손으로 움직여서 확인합니다. 카메라는 <a href="/setup#cameras">포트·카메라</a> 탭에서 합니다.</p>
+<!--virtual-->
 <div class=modebar id=modebar></div>
 <div id=busy></div>
 <div class=wgrid id=over></div>
@@ -115,6 +116,7 @@ async function setMode(m){
 }
 function paintOver(){
   $('busy').innerHTML=W.busy?'<p class="badge b-warn">실행 중: '+E(W.busy)+'</p>':'';
+  const va=document.querySelector('.vacard'); if(va) va.style.display=SLOT?'none':'';     // 가상 팔 카드는 첫 화면에만
   const g=$('over'); g.innerHTML='';
   W.slots.forEach(s=>{
     const c=document.createElement('div');

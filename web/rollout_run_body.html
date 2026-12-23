@@ -34,6 +34,7 @@
       <h3 class=sec>시도 결과</h3>
       <div class=trial><button class=ok-btn onclick="trial('success')">성공 (S)</button>
         <button class=ng-btn onclick="trial('fail')">실패 (F)</button></div>
+      <p id=vres class=badge style="display:none;margin:0 0 10px;white-space:normal"></p>
       <div class=kv><span>이번 실행</span><b id=trun>0 / 0</b><span>이 체크포인트 누적</span><b id=tck>-</b></div>
       <p class=muted style="margin:8px 0 0">물체를 놓고 한 번 시도할 때마다 결과를 누르세요. 체크포인트별 실기 성공률로 모델을 비교합니다.
         <a href="#" onclick="trial('undo');return false">마지막 기록 취소 (U)</a></p>

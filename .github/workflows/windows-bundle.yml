@@ -101,7 +101,7 @@ jobs:
           $env:PIP_CONSTRAINT = $pin
           & $env:PY -m pip install --no-warn-script-location "lerobot[feetech,dynamixel,training,diffusion,smolvla] @ git+https://github.com/huggingface/lerobot@$commit"
           & $env:PY -m pip uninstall -y torchcodec
-          & $env:PY -m pip install --no-warn-script-location 'av>=15.0.0,<16.0.0' 'fastapi<1.0' uvicorn 'websockets>=12' psutil pygrabber
+          & $env:PY -m pip install --no-warn-script-location 'av>=15.0.0,<16.0.0' 'fastapi<1.0' uvicorn 'websockets>=12' psutil pygrabber 'mujoco>=3.2,<4' 'PyOpenGL<4' 'cyclonedds==11.1.1'
           & $env:PY -m pip install --no-deps ./plugins/lerobot_robot_bi_omx ./plugins/lerobot_teleoperator_bi_omx ./plugins/lerobot_policy_act2
           if ('${{ matrix.torch }}' -ne 'cu130') { & $env:PY -m pip install --no-warn-script-location 'openvino>=2025.4' 'nncf>=2.19' }
           & $env:PY -m pip list

@@ -25,7 +25,9 @@ app = om.app  # 경로는 main 의 app 에 바로 붙습니다 (main 끝에서 �
 # ----------------------------- 페이지: Setup (포트/카메라) -----------------------------------------
 @app.get("/setup", response_class=HTMLResponse)
 def setup_page():
-    return om.CSS + om.nav_html("st") + SETUP_HTML
+    if om.VA.active():                    # 가상 팔을 쓰는 동안은 실제 팔 설정 화면 대신
+        return om.VA.setup_page()
+    return om.CSS + om.nav_html("st") + SETUP_HTML.replace("<!--virtual-->", om.VA.card_html(), 1)
 
 
 @app.get("/api/setup/state")
@@ -537,7 +539,7 @@ async def api_wizard_robot(req: Request):
 
 @app.get("/setup/wizard", response_class=HTMLResponse)
 def wizard_page():
-    r = HTMLResponse(om.CSS + om.nav_html("wz") + om.WIZARD_HTML)
+    r = HTMLResponse(om.CSS + om.nav_html("wz") + om.WIZARD_HTML.replace("<!--virtual-->", om.VA.card_html(), 1))
     r.set_cookie(om.WIZ_COOKIE, "1", max_age=365 * 86400, samesite="lax")
     return r
 

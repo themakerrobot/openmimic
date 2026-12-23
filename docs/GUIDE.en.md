@@ -6,8 +6,10 @@ For installation see [INSTALL.md](INSTALL.md) (Korean); for the overview see the
 The screen switches between Korean and English with **☰ menu → 한국어 / English** at the top right. The screenshots show the Korean screen.
 
 - [First setup — setup wizard](#first-setup--setup-wizard)
+- [Try it without an arm — virtual arm](#try-it-without-an-arm--virtual-arm)
 - [Using each screen](#using-each-screen)
 - [Several arm sets](#several-arm-sets)
+- [ROS2 connection](#ros2-connection)
 - [Running on an Intel NPU](#running-on-an-intel-npu)
 - [Servo health monitoring · power check](#servo-health-monitoring--power-check)
 - [Screen language — 한/EN](#screen-language--한en)
@@ -65,6 +67,22 @@ The 5V from USB-C is not connected to the servo power on the board.
 
 > ⚠️ **Do not modify the board to feed USB 5V into the servo power.** If an adapter is later plugged into such a board, its power flows back into the PC's USB port and can damage the PC and the board.
 
+## Try it without an arm — virtual arm
+
+Press **Turn on virtual arm** at the top of **Robot › Ports & cameras** or the **Setup wizard** to try every step with an on-screen arm and cameras.
+With a single SO-ARM101 you also get a task: pick up a cube and place it on the green square (other setups only move the arm).
+
+1. **Control** — press **Turn on leader follow**, then **Auto demo** at the bottom: the virtual leader moves the cube and the follower copies it
+2. **Collect** — with **Collect with auto demos** on, just press start. Only successful demos are saved, and it stops by itself at the target count
+3. **Training · Rollout** — same as with a real arm. A rollout is logged as success or failure by checking whether the cube is on the green square
+
+- While it is on, a purple **Virtual arm** mark stays at the top and a bar at the bottom. Your real-arm settings are kept separately and come back when you press **Turn off virtual arm** or restart OpenMimic
+- Virtual datasets start with `virtual_` and cannot be continued or merged with real-arm data. Models trained on virtual data do not run on a real arm
+- **Move by hand (simulated)** in the bar lets you practise the setup wizard and calibration. You can also imitate overheating or a voltage drop to see the automatic stop
+- The cube task needs `mujoco`. On an older installation see [INSTALL.md](INSTALL.md) (Korean)
+
+![Virtual arm](img/virtual.png)
+
 ## Using each screen
 
 The four main tabs at the top follow the work order: **Robot · Data · Training · Rollout**. Sub-tabs appear right below the selected tab.
@@ -118,6 +136,8 @@ Manual control of the follower. It connects when you open the tab and turns torq
 - Right after you turn on follow, the arm moves slowly to the leader's pose; once it has caught up, it follows quickly. Before turning it on, put both arms in a similar pose and clear the area
 - Joints that cannot follow the command for more than a second (blocked · protection) and overheating are shown in red. Lagging slightly during fast motion is not flagged. With two arms, an arm whose torque did not turn on gets its own warning
 - Moving to another tab or closing it turns torque off and disconnects — collection and rollout can only start after that
+
+- To connect other software, open **ROS2 connection** in the panel — [ROS2 connection](#ros2-connection)
 
 ![Control](img/control.png)
 
@@ -229,6 +249,30 @@ To split them within one project:
    - For bimanual, the left and right arm of the same role must share the prefix (`b2_follower` + `_left` / `_right`)
 2. Save this configuration as e.g. `bench2` in the folded **Advanced — manage configuration (environment) files** at the bottom of the same screen — from then on, switching the configuration uses that set's files
 3. To move to another PC, use **Robot › Calibration → Calibration files → Export (zip)** → **Import** on the other PC. For SO-ARM101 you can also move just the arm and use **Import from board**
+
+## ROS2 connection
+
+Open **ROS2 connection** in **Robot › Control**. The PC running OpenMimic does not need ROS2 installed, and it can be turned on in Windows too.
+On the ROS2 side (an Ubuntu PC, for example), use the same network and set `ROS_DOMAIN_ID` to the **Team number** on the screen.
+
+| Switch | Topic | Content |
+|---|---|---|
+| **Publish to ROS2** | `/joint_states` (`sensor_msgs/JointState`) | Joint angles (rad, 30 times a second) — RViz · `ros2 topic echo` |
+| **Accept ROS2 commands** | `/joint_commands` (`sensor_msgs/JointState`) | The follower moves to `name` and `position` (rad) |
+
+```bash
+export ROS_DOMAIN_ID=0          # the team number on the screen
+ros2 topic echo /joint_states
+ros2 topic pub --once /joint_commands sensor_msgs/msg/JointState "{name: [shoulder_pan], position: [0.3]}"
+```
+
+- ⚠️ **Accept ROS2 commands** turns torque on, and **anyone on the same network with the same team number can move the arm**. Give each team its own number and clear the area first
+- The same speed limit and joint limits as the sliders apply. It turns off on **E-STOP**, torque off, a servo fault or when the tab closes, and cannot be used together with leader follow
+- Joint names are the ones on the screen (`shoulder_pan` … `gripper`). Two arms get a `left_` · `right_` prefix
+- It works only while the Control tab is open, and with the virtual arm too
+- If another PC does not see it, check the team number on both, the firewall (UDP) and client isolation on the router
+
+![ROS2 connection](img/ros2.png)
 
 ## Running on an Intel NPU
 

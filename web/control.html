@@ -1,6 +1,6 @@
 @@CSS@@@@nav_html@@
 <style>
-.cmain{display:grid;grid-template-columns:360px 1fr;gap:0;height:calc(100dvh - var(--bar-h) - var(--sub-h))}
+.cmain{display:grid;grid-template-columns:360px 1fr;gap:0;height:calc(100dvh - var(--bar-h) - var(--sub-h) - var(--va-h))}
 .cpanel{background:var(--surface);border-right:1px solid var(--line);padding:18px 20px;overflow-y:auto}
 .cpanel .toolbar button{padding:8px 13px}
 .cpanel .estop{flex:1 0 100%;font-size:18px;padding:11px;order:-1}
@@ -13,6 +13,9 @@
 .jhead .a.stuck{color:var(--bad);font-weight:600}
 .jrow.stuck .n{color:var(--bad)}
 #warnbox p{margin:0 0 8px}
+.ros2{margin:0 0 18px;border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.ros2>summary{cursor:pointer;font-weight:600} .ros2 .toolbar{margin:12px 0 8px} .ros2 label.f{flex:1 0 100%}
+.ros2 input{width:6em} .ros2 p{margin:0 0 8px;font-size:13.5px}
 input[type=range]{width:100%}
 #right{display:flex;flex-direction:column;min-height:0}
 .cams{display:none;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:1px;
@@ -42,6 +45,20 @@ font-size:14px;text-align:center;line-height:1.9;padding:0 16px;overflow-wrap:an
              style="width:42px;height:40px;padding:3px;cursor:pointer">
     </div>
     <div id=warnbox></div>
+    <details class=ros2 id=ros2><summary>ROS2 연결 <span class=badge id=r2badge style="display:none"></span></summary>
+      @@ros2_note@@
+      <div class=toolbar>
+        <label class=f>팀 번호 <span class=mono>ROS_DOMAIN_ID</span>
+          <input id=r2dom type=number min=0 max=@@ros2_max@@ value=@@ros2_domain@@ onchange="ros2Domain()" @@ros2_off@@></label>
+        <button id=r2pub onclick="ros2Send('publish')" @@ros2_off@@>ROS2로 내보내기</button>
+        <button id=r2cmd class=arm onclick="ros2Send('commands')" @@ros2_off@@>ROS2 명령 받기</button>
+      </div>
+      <p class=muted id=r2msg></p>
+      <p class=muted>내보내기 — 관절 각도를 <span class=mono>/joint_states</span> 로 보냅니다 (rad, 초당 30번).<br>
+      명령 받기 — 지금 자세에서 토크를 켜고 <span class=mono>/joint_commands</span> 대로 움직입니다. 슬라이더와 같은 속도 제한이 걸리고, E-STOP 을 누르면 꺼집니다.
+      <b>같은 네트워크에서 팀 번호가 같은 사람은 누구나 이 팔을 움직일 수 있습니다.</b><br>
+      둘 다 이 탭이 열려 있는 동안에만 됩니다.</p>
+    </details>
     @@arm_panels@@
     <p class=muted>실측값 옆에 <b>오차</b>가 빨갛게 뜨면 그 관절이 명령을 못 따라가는 것입니다
     (막힘·과부하 보호). 빨리 움직일 때 조금 늦게 따라오는 것은 정상이라 표시하지 않습니다. 서보 온도도 1초마다 확인합니다.<br>
@@ -100,6 +117,22 @@ window.toggleTorque=()=>{ if(ws&&ws.readyState===1) ws.send(JSON.stringify({type
 window.toggleFollow=()=>{ if(ws&&ws.readyState===1) ws.send(JSON.stringify({type:'follow',on:!follow})); };
 window.estop=()=>{ if(ws&&ws.readyState===1) ws.send(JSON.stringify({type:'estop'})); };
 
+let ros2={};
+const r2=id=>document.getElementById('r2'+id);
+window.ros2Send=what=>{ if(ws&&ws.readyState===1) ws.send(JSON.stringify({type:'ros2',what,on:!ros2[what]})); };
+window.ros2Domain=()=>{ if(ws&&ws.readyState===1) ws.send(JSON.stringify({type:'ros2',what:'domain',value:parseInt(r2('dom').value,10)})); };
+function showRos2(r){
+  const was=ros2; ros2=r;
+  if((r.publish||r.commands)&&!(was.publish||was.commands)) document.getElementById('ros2').open=true;
+  r2('badge').textContent=r.publish||r.commands?'ROS2 켜짐':''; r2('badge').className='badge'+(r.commands?' b-warn':r.publish?' b-ok':'');
+  r2('badge').style.display=r.publish||r.commands?'':'none';
+  r2('pub').textContent=r.publish?'내보내기 끄기':'ROS2로 내보내기';
+  r2('cmd').textContent=r.commands?'명령 받기 끄기':'ROS2 명령 받기'; r2('cmd').classList.toggle('arm',!r.commands);
+  if(document.activeElement!==r2('dom')) r2('dom').value=r.domain;
+  r2('msg').innerHTML=r.err?'<span class="badge b-bad" style="white-space:normal">ROS2 연결 오류 — '+r.err.replace(/[&<>]/g,'')+'</span>'
+    :[r.publish?'보낸 횟수 '+r.sent:'',r.commands?(r.got?'받은 명령 '+r.got+' · 마지막 '+r.age.toFixed(1)+'초 전':'명령을 기다리는 중'):''].filter(Boolean).join(' · ');
+}
+
 window.reconnect=()=>{ try{ws&&ws.close();}catch(e){} openWS(); };
 
 function openWS(){
@@ -144,6 +177,7 @@ function openWS(){
     }
     if(d.type==='state'){
       torque=d.torque; follow=!!d.follow;
+      if(d.ros2) showRos2(d.ros2);
       btrq.textContent=torque?'토크 끄기':'토크 켜기'; btrq.classList.toggle('arm',!torque);
       document.querySelector('.appbar').classList.toggle('armlive',!!torque);   // 토크가 걸려 있는 동안 상단바 노란 띠
       btrq.disabled=follow;
@@ -190,9 +224,9 @@ function openWS(){
           }
           const s=sliders[side][j]; if(!s)return;
           const armTorque=a.torque!==undefined?a.torque:torque;
-          s.disabled=follow||!armTorque;
+          s.disabled=follow||ros2.commands||!armTorque;
           s.title=(!armTorque&&!follow)?'토크 켜기를 먼저 누르세요':'';
-          if(follow){
+          if(follow||ros2.commands){
             if(a.target[j]!==undefined)s.value=a.target[j];
           }else{
             if(!armTorque&&a.actual[j]!==undefined)s.value=a.actual[j];

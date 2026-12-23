@@ -251,6 +251,9 @@ if ((Pip @('install', 'av>=15.0.0,<16.0.0')) -ne 0) { Die "av 설치 실패" }
 Log "4-2. OpenMimic 의존성"
 # websockets: 제어 탭(/ws/control). psutil: 작업 프로세스 확인. pygrabber: 카메라의 안정 식별자(DirectShow 장치 경로)
 if ((Pip @('install', 'fastapi<1.0', 'uvicorn', 'websockets>=12', 'psutil')) -ne 0) { Die "OpenMimic 의존성 설치 실패" }
+# 가상 팔의 물리 시뮬레이션(mujoco)과 ROS2 연결(cyclonedds) — 없어도 나머지는 그대로 동작합니다
+if ((Pip @('install', 'mujoco>=3.2,<4', 'PyOpenGL<4')) -ne 0) { Warn "mujoco 설치 실패 — 가상 팔은 켜지지만 큐브 과제가 없습니다" }
+if ((Pip @('install', 'cyclonedds==11.1.1')) -ne 0) { Warn "cyclonedds 설치 실패 — ROS2 연결을 쓸 수 없습니다" }
 if ((Pip @('install', 'pygrabber')) -ne 0) {
     Warn "pygrabber 설치 실패 — 카메라를 번호로만 지정합니다 (재부팅·재연결 때 순서가 바뀔 수 있음)"
 }

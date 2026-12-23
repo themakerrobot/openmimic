@@ -1,0 +1,18 @@
+<div class="card vacard">
+  <div class=needtxt><b>팔이 없어도 해 보기 — 가상 팔</b>
+    <span class=muted>화면 속 팔로 제어 → 수집 → 학습 → 실행을 끝까지 해 봅니다. 지금 설정은 그대로 두고, 끄면 돌아옵니다.
+    SO-ARM101 한팔이면 큐브를 집어 옮기는 과제가 함께 나옵니다.</span></div>
+  <span class=vaform>
+    <select id=varobot aria-label="기종">@@robots@@</select>
+    <select id=vamode aria-label="구성"><option value=single>한팔</option><option value=bimanual>양팔</option></select>
+    <button type=button class=vaon onclick="vaStart(this)">가상 팔 켜기</button>
+  </span>
+</div>
+<script>
+async function vaStart(el){
+  el.disabled=true; el.textContent='켜는 중…';
+  const d=await (await fetch('/api/virtual/start',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({robot:document.getElementById('varobot').value,mode:document.getElementById('vamode').value})})).json();
+  if(d.error){ alert(d.error); el.disabled=false; el.textContent='가상 팔 켜기'; } else location.href='/control';
+}
+</script>

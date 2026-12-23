@@ -47,6 +47,8 @@ Start OpenMimic on the PC the arms are plugged into, then open it from a laptop 
 - **On-device · offline** — one PC does it all and the data stays there. Only if you choose cloud GPU training is the dataset uploaded, to a private repo in your account.
 - **Single or bimanual** — SO-ARM101 and ROBOTIS OMX. Switching is one button.
 - **Safety for the arms** — catches a wrong adapter before starting, and stops automatically on overheating or voltage faults during a run.
+- **Start without an arm** — the **virtual arm** lets you try control · collect · training · rollout first. An on-screen arm picks up a cube, and success is logged automatically.
+- **Connects to ROS2** — even a Windows laptop without ROS2 installed publishes joint angles on `/joint_states` and takes commands from `/joint_commands`.
 - **Data cleanup included** — review episodes with cameras and 3D, then delete bad ones, merge and repair datasets on screen.
 
 ## Supported

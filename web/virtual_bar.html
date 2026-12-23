@@ -1,0 +1,43 @@
+<div class=vabar id=vabar role=region aria-label="가상 팔">
+  <b class=vaname>가상 팔 사용 중</b><span class=valabel>@@label@@</span>
+  <span class=vabtns @@task_hidden@@>
+    <button type=button onclick="vaCmd({cmd:'demo'})" title="큐브를 새로 놓고, 리더가 큐브를 집어 초록 칸에 놓는 동작을 한 번 합니다 (약 14초)">자동 시연</button>
+    <button type=button onclick="vaCmd({cmd:'reset'})">큐브 다시 놓기</button>
+  </span>
+  <details class=vamore><summary>손 대신 움직이기</summary><div class=vapop>
+    <p>포트 찾기·캘리브레이션처럼 팔을 손으로 움직여야 하는 단계에서 씁니다.</p>
+    @@moves@@
+    <button type=button onclick="vaCmd({cmd:'auto',on:!VA_AUTO})">@@auto_label@@</button>
+    <p>서보 이상 흉내 — 수집·실행이 스스로 멈추는지 봅니다.</p>
+    @@faults@@
+  </div></details>
+  <span id=vamsg class=vamsg role=status></span>
+  <button type=button class=vaoff onclick="vaStop(this)">가상 팔 끄기</button>
+</div>
+<script>
+const VA_AUTO=@@auto@@, VA_TASK=@@physics@@;
+let vaNote=0;
+/* 좁은 화면에서 막대가 여러 줄이 돼도 내용을 가리지 않게 실제 높이만큼 비웁니다 */
+new ResizeObserver(()=>document.body.style.setProperty('--va-h',document.getElementById('vabar').offsetHeight+'px')).observe(document.getElementById('vabar'));
+function vaSay(t,sec){ document.getElementById('vamsg').textContent=t; vaNote=Date.now()+(sec||0)*1000; }
+async function vaCmd(b){
+  const d=await (await fetch('/api/virtual/cmd',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)})).json();
+  if(d.error){ alert(d.error); return; }
+  document.querySelector('.vamore').open=false;
+  if(d.note) vaSay(d.note,12);
+  if(b.cmd==='auto') setTimeout(()=>location.reload(),400);
+}
+async function vaStop(el){
+  if(!confirm('가상 팔을 끄고 전에 쓰던 실제 팔 설정으로 돌아갈까요?')) return;
+  el.disabled=true;
+  const d=await (await fetch('/api/virtual/stop',{method:'POST'})).json();
+  if(d.error){ alert(d.error); el.disabled=false; } else location.href='/setup';
+}
+setInterval(async()=>{
+  let d; try{ d=await (await fetch('/api/virtual',{cache:'no-store'})).json(); }catch(e){ return; }
+  if(!d.on){ location.reload(); return; }
+  if(!VA_TASK||Date.now()<vaNote) return;
+  const t=d.task||{};
+  vaSay(t.success?'성공 — 큐브가 초록 칸에 있습니다':t.demo?'시연 중 — '+Math.ceil(t.demo)+'초 남음':'');
+},1000);
+</script>

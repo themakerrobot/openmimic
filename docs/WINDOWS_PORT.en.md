@@ -5,7 +5,8 @@
 What was changed so that one code base runs on Ubuntu 22.04 / 24.04 / 26.04 and Windows 10 / 11, and what was and was not verified.
 
 > After the port, the virtual device feature (virtual arms · virtual cameras · MuJoCo physics simulation — `tools_simarms.py`, `openmimic_fakeserial.py`,
-> `openmimic_simcam.py`, `openmimic_mujoco.py`) was removed. Items below that deal with the virtual device are a record of the time of the port.
+> `openmimic_simcam.py`, `openmimic_mujoco.py`) was removed. Items below that deal with the virtual device are a record of the time of the port;
+> for the current virtual arm (`tools_virtualarm.py`) see [DEVELOPMENT.md](DEVELOPMENT.md).
 
 **Summary**
 

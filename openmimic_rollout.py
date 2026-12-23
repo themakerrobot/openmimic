@@ -315,6 +315,11 @@ def main(argv=None):
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__)
         return 0
+    if any("virtual://" in a for a in argv):        # 가상 팔의 포트·카메라일 때만 (실제 팔에서는 아무것도 바꾸지 않음)
+        import openmimic_virtual_cam
+        import openmimic_virtual_serial
+        openmimic_virtual_serial.install()
+        openmimic_virtual_cam.install()
     P.forward_break_to_sigint()         # Windows 작업 탭 '중지'(CTRL_BREAK) = SIGINT 와 같은 정리 경로
     lw, rest = _pop_opts(argv, "--openmimic.")
     if lw.get("mode") == "replay":

@@ -263,6 +263,8 @@ def index(request: Request, all: int = 0):
             # 문제 표시와 고치는 버튼을 한 덩어리로 — 줄마다 버튼이 하나 더 늘지 않게
             mismatch += (f' <button class="badge b-bad fixbadge" onclick="repairDs({om.jsattr(n)})" '
                          f'title="녹화가 끊겨 에피소드 색인이 없습니다 — 열리지 않습니다. 누르면 복구">마무리 안 됨 · 복구</button>')
+        if d["virtual"]:
+            mismatch += ' <span class="badge b-virtual">가상 팔</span>'
         if d["version"] != "v3.0":           # 예전 형식만 표시 (v3.0 이 기본)
             mismatch += f' <span class="badge b-warn">{om.esc(d["version"])}</span>'
         projcell = ""
@@ -740,6 +742,7 @@ async def api_dataset_merge(req: Request):
 # ----------------------------- 페이지: 수집 (Collect) -------------------------------------------
 @app.get("/collect", response_class=HTMLResponse)
 def collect_page(resume: str = ""):
+    virtual = om.VA.active()
     rec = next((j for j in om.jobs_index() if j["kind"] == "record" and j["alive"]), None)
     if rec:
         return (om.CSS + om.nav_html("co") + f"<script>const JID={om.js(rec['id'])};</script>" + om.COLLECT_RUN_HTML)
@@ -752,10 +755,14 @@ def collect_page(resume: str = ""):
         f'<option value="{om.esc(d["name"])}" {"" if om.robot_type_ok(d["robot_type"]) else "disabled"}>'
         f'{om.esc(d["name"])} ({om.esc(d["episodes"])}ep{"" if om.robot_type_ok(d["robot_type"]) else " · " + om.esc(d["robot_type"]) + " — 모드 불일치"})'
         f'{" · 다른 프로젝트/미분류" if pname and d["name"] not in mine else ""}</option>'
-        for d in dsets)
+        for d in dsets if d["virtual"] == virtual)      # 가상 데이터와 실제 데이터는 서로 이어 붙이지 않습니다
     task0 = (pr["task"] if pr and pr["task"] else om.CFG["default_task"])
     name_hint = f"{pname}_v{len(mine) + 1}" if pname else "pick_place_v2"
-    if pname:
+    if virtual:
+        used = {d["name"] for d in dsets}
+        name_hint = next(f"virtual_cube_v{i}" for i in range(1, len(used) + 2) if f"virtual_cube_v{i}" not in used)
+        projline = '<p class=muted>가상 팔로 수집합니다 — 데이터셋 이름은 virtual_ 로 시작하고, 실제 팔 데이터와 섞이지 않습니다.</p>'
+    elif pname:
         projline = (f'<p class=muted>프로젝트 <b class=mono>{om.esc(pname)}</b>'
                     f' — 새 데이터셋은 이 프로젝트에 자동으로 들어갑니다.</p>')
         if pr["env"] and pr["env"] != om.env_name():
@@ -773,7 +780,10 @@ def collect_page(resume: str = ""):
         busywarn=busywarn,
         projline=projline,
         name_hint=om.esc(name_hint),
-        name_value=om.esc(name_hint) if pname else '',
+        name_value=om.esc(name_hint) if pname or virtual else '',
+        ept=om.VA.DEMO_S if virtual and om.VA.physics() else 30,
+        neps=10 if virtual else 50,
+        virtual_auto=om.VA.AUTO_HTML if virtual and om.VA.physics() else '',
         resume_opts=resume_opts,
         task0=om.esc(task0),
         start_disabled='' if om.ports_configured() and not busy else 'disabled',
@@ -831,6 +841,9 @@ async def api_record(req: Request):
         if not om.robot_type_ok(rt):
             return JSONResponse({"error": f"데이터셋은 {rt} 로 수집됨 — 현재 모드({om.robot_name()})와 다릅니다"},
                                 status_code=400)
+        bad_ds = om.VA.dataset_mismatch(om.load_json(root / "meta/info.json", {}))
+        if bad_ds:
+            return JSONResponse({"error": bad_ds}, status_code=400)
         j = om.dataset_busy(ds)
         if j:
             return JSONResponse({"error": f"실행 중인 작업({j['id']})이 이 데이터셋을 사용 중"}, status_code=400)
@@ -839,6 +852,8 @@ async def api_record(req: Request):
         name = om.bstr(b, "name")
         if not om.safe_name(name):
             return JSONResponse({"error": "데이터셋 이름은 영문/숫자/._- 만"}, status_code=400)
+        if om.VA.active() and not name.startswith("virtual_"):
+            name = f"virtual_{name}"             # 이름만 봐도 가상 데이터인 줄 알게
         if (om.DATA_ROOT / name).exists():
             return JSONResponse({"error": f"이미 있는 데이터셋: {name} — 다른 이름을 쓰거나 '기존에 이어서' 선택"},
                                 status_code=400)
@@ -849,6 +864,10 @@ async def api_record(req: Request):
             "repo_id": f"local/{name}", "root": str(om.DATA_ROOT / name), "resume": resume,
             "streaming_encoding": bool(b.get("streaming_encoding", om.CFG.get("streaming_encoding", P.STREAMING_ENCODING_DEFAULT))),
             "max_relative_target": om.mrt_value(om.CFG.get("max_relative_target"))}
+    if om.VA.active():
+        spec["virtual"] = True
+        if b.get("virtual_auto") is True and om.VA.physics():      # 가상 리더가 시연하고 목표 수에서 끝냅니다
+            spec.update(virtual_auto=True, episode_time_s=max(ept, om.VA.DEMO_S), reset_time_s=1)
     try:
         jid = om.start_job("record", [sys.executable, str(Path(om.__file__).resolve()), "--worker", "record", "{jid}"],
                         spec=spec)

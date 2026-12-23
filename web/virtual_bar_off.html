@@ -1,0 +1,13 @@
+<div class=vabar id=vabar role=region aria-label="가상 팔">
+  <b class=vaname>가상 팔이 멈췄습니다</b><span class=valabel>다시 켜거나, 실제 팔 설정으로 돌아가세요</span>
+  <button type=button onclick="vaDo(this,'start')">가상 팔 다시 켜기</button>
+  <button type=button class=vaoff onclick="vaDo(this,'stop')">실제 팔로 돌아가기</button>
+</div>
+<script>
+async function vaDo(el,what){
+  el.disabled=true;
+  const d=await (await fetch('/api/virtual/'+what,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({robot:@@robot@@,mode:@@mode@@})})).json();
+  if(d.error){ alert(d.error); el.disabled=false; } else location.reload();
+}
+</script>

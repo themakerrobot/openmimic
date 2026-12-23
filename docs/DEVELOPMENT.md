@@ -46,6 +46,8 @@
 | `openmimic_health.py` | 서보 상태 감시 — 시작 전 전원 점검(`power_check` 계열)과 실행 중 온도·전압·보호 플래그 감시(`HealthGuard`) |
 | `openmimic_train.py` | Windows 학습 실행기 — lerobot-train 을 그대로 돌리되 `checkpoints/last` 링크만 정션으로 (Windows 는 심볼릭 링크 권한 없음) |
 | `openmimic_motors.py` | lerobot 모터 버스의 SDK 내부 기능(에러 비트를 무시한 쓰기·포트 놓기/닫기·ID 스캔·모델 표·진단용 원시 읽기/쓰기 `RawIO`)을 모은 곳 — `main.py`·`tools_armcheck.py`·`tools_dxlcheck.py` 는 이 파일만 거칩니다. lerobot 이 모터 계층을 바꾸면 이 파일만 고칩니다 |
+| `tools_virtualarm.py` · `openmimic_virtual_*.py` | 가상 팔 — 아래 [가상 팔](#가상-팔) |
+| `openmimic_ros2.py` | ROS2 토픽 보내기·받기 (cyclonedds) — 아래 [ROS2 연결](#ros2-연결) |
 | `tests/` · `pytest.ini` | pytest 시험 모음 — 아래 [테스트](#테스트) |
 | `.github/workflows/tests.yml` | GitHub Actions — Linux·Windows 에서 ruff + pytest |
 | `.github/workflows/windows-bundle.yml` | GitHub Actions — 압축을 풀어 바로 쓰는 Windows 판 만들기 — 아래 [Windows 압축판](#windows-압축판) |
@@ -72,6 +74,8 @@
 | `openmimic_projects.json` | 프로젝트 (태스크·환경·데이터셋·모델). 프로젝트 하나 = 같은 이름의 환경 하나 — 만들 때 빈 환경(`blank_env_config`, 캘리브 id `<이름>_follower`)을 만들고, 열면 그 환경으로 전환(없어졌으면 다시 만듦), 이름을 바꾸면 환경 이름도 바꾸고, 지우면 그 환경도 지움. 사용 중인 환경을 지우면 default(없으면 다른 환경)로 먼저 전환 |
 | `openmimic_dsmeta.json` | 데이터셋별 수집 환경·생성 시각 |
 | `openmimic_wizard.json` | 마법사의 팔별 '확인 완료' 기록 (환경별) |
+| `openmimic_virtual.json` · `openmimic_virtual/` | 가상 팔이 켜져 있는 동안의 상태·명령 |
+| `openmimic_ros2.json` | ROS2 팀 번호 |
 | `openmimic_jobs/` | 백그라운드 작업 기록·로그 |
 | `openmimic_marks.json` | 불량 에피소드 표시 |
 | `openmimic_trials.json` | 롤아웃 시도 결과 (체크포인트별 성공/실패) |
@@ -723,6 +727,7 @@ X-VLA·MolmoAct2·pi0 계열·GR00T 등 CUDA 전용 대형 모델은 Intel PC �
 | `openmimic_routes_run.py` | 실행(rollout 실시간 모니터·시도 기록) · 에피소드 재생 |
 | `openmimic_routes_control.py` | 제어 (팔 연결·수동 제어 WebSocket · 카메라 · 3D 미리보기 파일) |
 | `openmimic_routes_setup.py` | 셋업(포트·카메라) · 셋업 마법사 · 환경 · 캘리브레이션 · 캘리브레이션 파일 모음 |
+| `openmimic_routes_virtual.py` | 가상 팔 켜기·끄기 · 화면 막대 · 성공 판정 (`om.VA`) |
 | `openmimic_routes_jobs.py` | 작업 · 데이터셋 영상(`/videos`) |
 
 - main 의 설정·상태·도우미는 `import main as om` 후 `om.X` 로 씁니다. `CFG` · `ARMS` · `BIMANUAL` · `SIDES` 처럼 실행 중 다시
@@ -822,6 +827,35 @@ Intel NPU·GPU 드라이버는 설치하지 않고 점검·안내만 합니다. 
   실행 때 새로 생기는 파일의 종류를 늘리면 `openmimic_*.json` 이름을 쓰거나 이 도구에 추가하세요.
 - **업데이트 알림**: `openmimic_bundle.json` 이 있으면 git 대신 거기 적힌 `latest.json` 의 버전과 비교합니다 (`check_bundle_update`).
 
+## 가상 팔
+
+기본은 꺼짐이고, 꺼져 있으면 시리얼·카메라 클래스를 포함해 아무것도 바꾸지 않습니다.
+
+| 파일 | 하는 일 |
+|---|---|
+| `tools_virtualarm.py` | 가상 보드 프로세스 — Feetech·Dynamixel 패킷에 답하고(`PortServer`), 자동 시연·큐브 과제를 돌림. `openmimic_virtual.json` 에 0.5초마다 상태, `openmimic_virtual/cmd` 로 명령 |
+| `openmimic_virtual_world.py` | MuJoCo 물리 — 팔·큐브·카메라 그림, 시연 궤적, 성공 판정. SO-ARM101 한팔만 |
+| `openmimic_virtual_serial.py` · `openmimic_virtual_cam.py` | `virtual://…` 포트·카메라를 pyserial·OpenCV 로 열 수 있게 하는 대체 클래스. 가상 팔을 쓰는 프로세스에서만 `install()` |
+| `openmimic_routes_virtual.py` | 켜기·끄기, 화면 막대·카드, 규칙, 성공 기록 |
+
+- 켜면 작업(`virtual`)으로 프로세스를 띄우고 환경 `virtual-<기종>-<구성>` 으로 바꿉니다. 설정의 `"virtual": {"prev": 이전 환경}` 이 '쓰는 중' 표시입니다.
+  끄거나 서버를 다시 켜면(`VA.boot`) 이전 환경으로 돌아가고 가상 환경 파일을 지웁니다. 수집·실행이 도는 중에 서버만 다시 켜졌으면 이어 갑니다
+- 실제 팔 설정을 바꾸는 요청(`VA.LOCKED`)은 `guard_middleware` 에서 막고, 포트 목록은 가상 것만, 열린 프로젝트는 없음으로 봅니다
+- 가상 데이터·모델인지는 카메라 이름(`observation.images.virtual_*`)으로 판단합니다 — 데이터셋 이름을 바꾸거나 다른 기기로 옮겨도 유지됩니다
+- 자동 시연 수집(`spec.virtual_auto`)은 에피소드마다 `reset` → 1초 대기 → 녹화와 함께 `demo` 를 보내고, 과제가 성공이 아니면 버립니다. 이어서 5번 실패하면 끝냅니다
+- 실행 판정(`VA.watch`)은 서버 스레드가 합니다. 큐브를 새로 놓은 횟수(`resets`)가 늘어난 뒤의 성공만 셉니다
+- Linux 에서 화면 없이 그릴 때 EGL → OSMesa 순으로 시험합니다(`P.setup_mujoco_gl`). PyOpenGL 4 는 mujoco 와 맞지 않아 `<4` 로 고정합니다
+
+## ROS2 연결
+
+`openmimic_ros2.py` 가 ROS2 없이 cyclonedds(DDS)로 토픽을 직접 주고받습니다 — 토픽 이름은 앞에 `rt/`, 형식 이름은 `sensor_msgs::msg::dds_::JointState_`.
+ROS2 Jazzy(`rmw_fastrtps_cpp`, Linux)의 `ros2 topic list · echo · pub` 와 주고받는 것을 확인했습니다. Windows 와 두 대의 PC 사이는 확인 필요.
+
+- 제어 탭의 `ArmCtl` 을 그대로 씁니다. 보내기는 `actual`(보내는 동안만 `fb_hz` = 30), 받기는 `target` 에만 넣으므로 `step()` 의 속도 제한·관절 한계가 걸립니다
+- 받기는 `토크 켜짐 · 서보 이상 없음 · 리더 팔로우 아님` 일 때만 넣고, 숫자가 아닌 값과 모르는 이름은 버립니다. E-STOP 은 명령 스레드를 기다리지 않고 바로 끕니다
+- 라디안 변환은 화면 3D 와 같은 `kind3d()` 를 씁니다. OMX 그리퍼 범위(0~0.9 rad)는 추정값입니다 (확인 필요)
+- 팀 번호는 0~101 만 받습니다 — 그보다 크면 OS 가 임시로 쓰는 포트와 겹칠 수 있습니다
+
 ## 테스트
 
 ### 자동 시험 (`tests/`, 하드웨어 없음)
@@ -857,6 +891,8 @@ ruff check --select F,E9 --exclude vendor .      # 이름 오류·문법 오류
 | `test_import_old.py` | 예전 폴더에서 가져오기 — 덮어쓰지 않음, 설정 백업, `last` 링크, 끊긴 뒤 이어하기, 켜져 있거나 공간이 모자라면 거부 |
 | `test_web_templates.py` | `web/` 조각 — `main.py`·경로 모듈의 모든 `WEB.render` 호출의 인자 이름 = 파일의 자리, 안 쓰는 파일 없음, 자리 채우기 규칙 |
 | `test_routes_modules.py` | 경로 모듈 — 모든 `om.X` 가 main 에 있음, `from main import` 없음, 모듈마다 경로가 한 덩어리로 한 번씩 붙음 |
+| `test_virtual_arm.py` | 가상 팔 — 꺼져 있을 때 아무것도 바꾸지 않음, 켜고 끄면 실제 환경이 그대로, 켜진 동안 막는 요청, 다시 켰을 때 복귀, 가상·실제 데이터 구분, 자동 판정 |
+| `test_ros2.py` | ROS2 — 3D 와 같은 단위 변환, 명령을 받지 않는 조건·한계 자르기, 양팔 이름, 팀 번호, cyclonedds 가 없을 때, 실제 주고받기(cyclonedds 가 있을 때) |
 | `test_get_scripts.py` | 한 줄 설치 — `get.sh`(Linux, root 아닐 때) · `get.ps1`(Windows, `iex`) 를 이 레포를 원격 삼아 설치 단계 없이: 받기·명령·바로 가기·다시 실행·고친 파일이 있으면 멈춤 |
 
 CI(`.github/workflows/tests.yml`)는 push·PR 마다 Ubuntu 24.04 와 Windows 에서 같은 일을 합니다 — `lerobot_conda.sh` 의 `LEROBOT_COMMIT` 을
@@ -865,7 +901,7 @@ CI(`.github/workflows/tests.yml`)는 push·PR 마다 Ubuntu 24.04 와 Windows �
 ### 수동·과거 점검
 
 하드웨어 없이 다음으로 검증했습니다 (아래 스크립트는 레포에 넣지 않았습니다):
-아래의 '가상 팔' 은 시험용 에뮬레이터 또는 예전 판의 가상 장치입니다 — 지금 판의 화면에는 가상 장치 기능이 없습니다.
+아래의 '가상 팔' 은 시험용 에뮬레이터 또는 예전 판의 가상 장치이고, 지금 판의 [가상 팔](#가상-팔)과는 다른 코드입니다.
 
 - STS3215 / Dynamixel X(Protocol 2.0) **에뮬레이터**(시험용 — 레포에는 넣지 않음) + 실제 lerobot 버스 — 진단, 캘리브레이션(범위·공장값·가져오기),
   확인 단계, Control 연결 순서·E-STOP·과부하 모터, 포트 감시, 모터 ID 세팅, 양팔 OMX 플러그인

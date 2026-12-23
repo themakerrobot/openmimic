@@ -14,6 +14,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 
 import main as om  # main 의 설정·상태·도우미 — 실행 중 다시 대입되는 전역도 om.X 로 늘 최신 값
+import openmimic_ros2 as ROS2
 import openmimic_web as WEB
 
 app = om.app  # 경로는 main 의 app 에 바로 붙습니다 (main 끝에서 이 모듈을 import 하는 순서 = 경로 순서)
@@ -52,6 +53,7 @@ def control_page():
         f'{"<div class=armhead>" + om.esc(s) + "</div>" if om.BIMANUAL else ""}'
         f'<div class=sliders id="sl_{om.esc(s)}"></div></div>'
         for s in om.SIDES)
+    ros2_missing = ROS2.missing()
     return WEB.render(
         "control.html",
         CSS=om.CSS,
@@ -67,7 +69,12 @@ def control_page():
         sides=om.js(om.SIDES),
         views_js=views_js,
         k3_js=om.js(om.kind3d()),
-        cams=om.js(list(om.CAM_SPECS)))
+        cams=om.js(list(om.CAM_SPECS)),
+        ros2_domain=ROS2.LINK.domain,
+        ros2_max=ROS2.MAX_DOMAIN,
+        ros2_off="disabled" if ros2_missing else "",
+        ros2_note=('<p class="badge b-warn" style="white-space:normal">이 설치에는 ROS2 연결에 필요한 cyclonedds 가 없습니다 — 터미널에서: '
+                   '<span class=mono>pip install "cyclonedds==11.1.1"</span></p>' if ros2_missing else ""))
 
 
 @app.get("/api/ctlstate")
@@ -209,12 +216,31 @@ async def ws_control(sock: WebSocket):
             if errs:
                 raise RuntimeError(" / ".join(errs))
 
+        def _ros2_commands(on, n0):
+            """ROS2 명령 받기 — 켜면 리더 팔로우를 끄고, 지금 자세에서 토크를 켠 다음 받기 시작합니다."""
+            if not on:
+                ROS2.LINK.set_commands(False)
+                return
+            if ROS2.missing():
+                raise RuntimeError("ROS2 연결에 필요한 cyclonedds 가 없습니다")
+            _leaders_off()
+            stopped = " / ".join(a.health_stop for a in om.ARMS.values() if a.health_stop)
+            if stopped:
+                raise RuntimeError(f"서보 상태 이상으로 멈춘 상태라 ROS2 명령을 받지 않습니다: {stopped}")
+            if not all(a.torque for a in om.ARMS.values()):
+                _set_torque_all(True, n0)
+            if stop["n"] == n0 and all(a.torque for a in om.ARMS.values()):
+                ROS2.LINK.set_commands(True)
+                if stop["n"] != n0:            # 켜는 사이에 E-STOP 이 눌림
+                    ROS2.LINK.commands = False
+
         def _leaders_off():
             for side, ldr in om.LEADERS.items():
                 om.ARMS[side].follow = False
                 ldr.disconnect()
 
         def _follow_on(n0):
+            ROS2.LINK.set_commands(False)      # 리더와 ROS2 가 같은 팔을 두고 다투지 않게
             for side, ldr in om.LEADERS.items():
                 if stop["n"] != n0:
                     return
@@ -233,6 +259,8 @@ async def ws_control(sock: WebSocket):
         for side, arm in om.ARMS.items():
             arm.start_loop(om.LEADERS[side])
 
+        ROS2.LINK.attach(om.ARMS, om.CTL_JOINTS, om.kind3d(), om.URDF_DIR / om.kind()["urdf"])
+
         # 토크·팔로우 버튼 실패 문구 — 팔 루프가 매 주기 a.err 를 지우므로 따로 잡아 두고 몇 초 보여 줍니다
         note = {"m": "", "t": -1e9}
 
@@ -243,7 +271,17 @@ async def ws_control(sock: WebSocket):
             nonlocal synced
             try:
                 if kind_ == "torque":
+                    if not on:
+                        ROS2.LINK.commands = False
                     _set_torque_all(on, n0)
+                elif kind_ == "ros2_publish":
+                    ROS2.LINK.set_publish(on)
+                    return                     # 팔 상태는 그대로 — 슬라이더를 다시 맞출 일이 없습니다
+                elif kind_ == "ros2_domain":
+                    ROS2.LINK.set_domain(on)
+                    return
+                elif kind_ == "ros2_commands":
+                    _ros2_commands(on, n0)
                 elif on:
                     _follow_on(n0)
                 else:
@@ -270,8 +308,8 @@ async def ws_control(sock: WebSocket):
                     if kind == "target":
                         arm = om.ARMS.get(d.get("side")) if isinstance(d.get("side"), str) else None
                         js_ = d.get("joints")
-                        if arm and arm.health_stop:
-                            continue                   # 서보 상태 이상으로 멈춘 동안은 슬라이더 명령을 받지 않음
+                        if arm and (arm.health_stop or ROS2.LINK.commands):
+                            continue                   # 서보 상태 이상으로 멈춘 동안 · ROS2 명령을 받는 동안은 슬라이더 명령을 받지 않음
                         if arm and isinstance(js_, dict):
                             for k, v in js_.items():
                                 if k in om.CTL_JOINTS:
@@ -281,13 +319,19 @@ async def ws_control(sock: WebSocket):
                                         pass
                     elif kind == "estop":
                         stop["n"] += 1
+                        ROS2.LINK.commands = False
                         for a in om.ARMS.values():
                             a.follow = False           # 스레드를 기다리기 전에 팔로우부터 멈춤
                         try:
                             await asyncio.to_thread(_estop)
                         except Exception as e:
                             _note(e)
-                    elif kind in ("torque", "follow"):
+                    elif kind == "ros2" and d.get("what") == "domain":
+                        cmd_pool.submit(_run_cmd, "ros2_domain", d.get("value"), stop["n"])
+                    elif kind == "ros2" and d.get("what") == "publish":
+                        cmd_pool.submit(_run_cmd, "ros2_publish", bool(d.get("on")), stop["n"])
+                    elif kind in ("torque", "follow") or (kind == "ros2" and d.get("what") == "commands"):
+                        kind = "ros2_commands" if kind == "ros2" else kind
                         f = cmd_pool.submit(_run_cmd, kind, bool(d.get("on")), stop["n"])
                         cmd_futs.add(f)
                         f.add_done_callback(cmd_futs.discard)
@@ -310,7 +354,7 @@ async def ws_control(sock: WebSocket):
                     # 팔별 상태(arms[*].torque/follow)로 꺼진 팔을 따로 알립니다
                     "torque": any(a.torque for a in om.ARMS.values()),
                     "follow": any(a.follow for a in om.ARMS.values()),
-                    "synced": synced, "err": err,
+                    "synced": synced, "err": err, "ros2": ROS2.LINK.state(),
                 }))
                 synced = False
                 await asyncio.sleep(max(0.0, 1.0 / om.CONTROL_HZ - (time.monotonic() - t0)))
@@ -322,6 +366,7 @@ async def ws_control(sock: WebSocket):
         def _cleanup():
             try:
                 stop["n"] += 1            # 진행 중인 토크·팔로우 켜기가 더 켜지 않게
+                ROS2.LINK.commands = False
                 for arm in om.ARMS.values():
                     arm.follow = False
                 for arm in om.ARMS.values():
@@ -330,6 +375,7 @@ async def ws_control(sock: WebSocket):
                     arm.disconnect()      # 토크 해제 + 시리얼 해제 (팔로워 먼저 — 카메라 정리보다도 먼저)
                 if cmd_pool is not None:
                     cmd_pool.shutdown(wait=True)   # 진행 중이던 리더 연결이 끝난 뒤에 리더를 닫아야 포트가 남지 않습니다
+                ROS2.LINK.detach()
                 for ldr in om.LEADERS.values():
                     ldr.disconnect()
                 om.CAMS.close()              # 탭 이탈 = 카메라 해제

@@ -6,8 +6,11 @@ Linux 쪽은 원래 main.py 에 있던 코드를 그대로 옮긴 것입니다.
     시리얼 포트   list_serial_ports · resolve_serial_port · port_key · port_exists · serial_port_ok
     카메라        list_cameras · resolve_camera · camera_path_ok
     작업 프로세스 spawn_job · stop_job · job_alive · proc_start_time · install_stop_handlers · interrupt_self
-    공유 폴더     shm_dir
+    공유 폴더     shm_dir · frame_dir
+    MuJoCo 렌더   setup_mujoco_gl
     안내 문구     serial_group_hint · serial_port_hint · camera_path_hint
+
+가상 팔의 포트·카메라 이름(virtual://…)은 OS 와 무관하게 openmimic_virtual_*.py 가 처리합니다 — 여기서는 이름 그대로 통과시킵니다.
 """
 from __future__ import annotations
 
@@ -18,11 +21,13 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 IS_WIN = os.name == "nt"
 HERE = Path(__file__).resolve().parent
+VIRTUAL_PREFIX = "virtual://"             # 가상 팔의 포트(virtual://main_follower) · 카메라(virtual://cam_top)
 DSHOW_PREFIX = "dshow:"                   # Windows 카메라 안정 식별자 (DirectShow 장치 경로)
 
 
@@ -32,6 +37,11 @@ class PortNotFound(OSError):
 
 class CameraNotFound(OSError):
     """설정에 저장된 카메라 식별자를 지금 연결된 장치에서 찾지 못함."""
+
+
+def is_virtual(spec) -> bool:
+    """가상 팔의 포트·카메라 이름인지 (실제 장치 경로와 절대 겹치지 않는 모양)."""
+    return isinstance(spec, str) and re.fullmatch(r"virtual://[A-Za-z0-9_.-]{1,64}", spec) is not None
 
 
 # ============================================================================ 기기 플랫폼
@@ -82,6 +92,11 @@ def shm_dir(name: str, fallback: Path) -> Path:
     if not IS_WIN and Path("/dev/shm").is_dir():
         return Path("/dev/shm") / name
     return fallback
+
+
+def frame_dir(name: str) -> Path:
+    """가상 팔 카메라 프레임(cam_<이름>.rgb)을 주고받는 폴더 — 쓰는 쪽·읽는 쪽이 같은 name 을 써야 합니다."""
+    return shm_dir(name, Path(tempfile.gettempdir()) / name)
 
 
 def replace_file(src, dst, wait: float = 2.0) -> None:
@@ -354,6 +369,36 @@ def job_alive(pid) -> bool:
     return True
 
 
+def pid_exists(pid) -> bool:
+    """pid 프로세스가 있는지만 (자식 회수·좀비 판정 없이). Linux 는 원래 쓰던 os.kill(pid, 0)."""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    if IS_WIN:
+        try:
+            import psutil
+            return psutil.pid_exists(pid)
+        except ImportError:
+            return _win_pid_alive(pid)
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+def terminate(pid) -> None:
+    """프로세스 하나에 정리 후 종료 요청 — Linux SIGTERM, Windows CTRL_BREAK(그 프로세스 그룹).
+    작업 기록 없이 pid 만 남은 가상 팔을 끌 때 씁니다. 실패하면 OSError."""
+    if IS_WIN:
+        _win_break(int(pid))
+        return
+    os.kill(int(pid), signal.SIGTERM)
+
+
 def _win_pid_alive(pid):
     import ctypes
     k32 = ctypes.windll.kernel32
@@ -523,7 +568,7 @@ def resolve_serial_port(spec: str) -> str:
     Linux: 그대로 (by-id·by-path 심볼릭 링크를 pyserial 이 따라갑니다 — 원래 동작).
     Windows: usb-<vid>_<pid>_<sn> 또는 USB 위치 → 지금 그 장치의 COM 이름. 못 찾으면 PortNotFound."""
     spec = (spec or "").strip()
-    if not IS_WIN or not spec:
+    if not IS_WIN or not spec or is_virtual(spec):
         return spec
     ports = list_serial_ports()
     for e in ports:
@@ -543,7 +588,7 @@ def port_key(spec: str) -> str:
     """같은 장치인지 비교할 때 쓰는 값 — Linux: realpath(/dev/ttyACM0), Windows: COM 이름.
     지금 연결돼 있지 않으면 문자열 그대로."""
     spec = (spec or "").strip()
-    if not spec:
+    if not spec or is_virtual(spec):
         return spec
     if IS_WIN:
         try:
@@ -554,7 +599,7 @@ def port_key(spec: str) -> str:
 
 
 def port_exists(spec: str) -> bool:
-    """실제 포트가 지금 있는지."""
+    """실제 포트가 지금 있는지. 가상 팔 포트는 openmimic_virtual_serial.port_alive 로 따로 봅니다."""
     spec = (spec or "").strip()
     if not spec:
         return False
@@ -572,6 +617,8 @@ def serial_port_ok(spec) -> bool:
     Linux: /dev/… · Windows: COM5 · usb-<vid>_<pid>_<sn> · USB 위치(1-3.2)."""
     if not isinstance(spec, str) or not spec or len(spec) > 512:
         return False
+    if is_virtual(spec):
+        return True
     if IS_WIN:
         return bool(_COM_RE.match(spec) or re.fullmatch(r"usb-[0-9a-f]{4}_[0-9a-f]{4}_\w+", spec)
                     or re.fullmatch(r"[0-9]+-[0-9.]+(:x\.\d+)?", spec))
@@ -827,7 +874,7 @@ def resolve_camera(index_or_path):
     """설정의 index_or_path → (OpenCV 에 넘길 값, backend 또는 None).
     Linux: 그대로 (backend 지정 안 함 — 원래 동작). Windows: dshow:<장치 경로> → 지금 인덱스 + CAP_DSHOW,
     숫자 인덱스 → 그 인덱스 + CAP_DSHOW."""
-    if not IS_WIN:
+    if not IS_WIN or is_virtual(index_or_path):
         return index_or_path, None
     import cv2
     if isinstance(index_or_path, str) and index_or_path.startswith(DSHOW_PREFIX):
@@ -851,7 +898,9 @@ def camera_key(dev) -> str:
 
 
 def camera_path_ok(idx: str) -> bool:
-    """문자열 카메라 경로의 모양 — Linux: /dev/…, Windows: dshow:<장치 경로>."""
+    """문자열 카메라 경로의 모양 — Linux: /dev/…, Windows: dshow:<장치 경로>, 가상 팔: virtual://cam_<이름>."""
+    if is_virtual(idx):
+        return idx.startswith(VIRTUAL_PREFIX + "cam_")
     if IS_WIN:
         # 안정 식별자가 없는 카메라(pygrabber·ffmpeg 없음, 장치 경로 없는 소프트웨어 카메라)는 번호 문자열로 옵니다
         return (idx.startswith(DSHOW_PREFIX) and len(idx) > len(DSHOW_PREFIX)) or idx.isdigit()
@@ -860,3 +909,52 @@ def camera_path_ok(idx: str) -> bool:
 
 def camera_path_hint() -> str:
     return TEXT["cam_path_hint"]
+
+
+# ============================================================================ MuJoCo 렌더 백엔드
+_GL_PROBE = ("import mujoco\n"
+             "m = mujoco.MjModel.from_xml_string('<mujoco><worldbody><geom size=\\'.1\\'/></worldbody></mujoco>')\n"
+             "r = mujoco.Renderer(m, 32, 32); r.update_scene(mujoco.MjData(m)); r.render()\n"
+             "from OpenGL import GL\n"
+             "print((GL.glGetString(GL.GL_RENDERER) or b'').decode(errors='ignore'))\n")
+
+
+def _gl_probe(gl):
+    try:
+        r = subprocess.run([sys.executable, "-c", _GL_PROBE], env=dict(os.environ, MUJOCO_GL=gl),
+                           capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return r.stdout.strip().lower() if r.returncode == 0 else None
+
+
+def setup_mujoco_gl() -> bool:
+    """MuJoCo 렌더 백엔드를 MUJOCO_GL 에 정합니다. 렌더를 쓸 수 있으면 True.
+    MuJoCo 는 import 할 때 백엔드를 정하므로 별도 프로세스로 시험합니다. 이미 지정돼 있으면(MUJOCO_GL) 그대로.
+    Linux: GPU 가속 EGL(Intel 내장 GPU 등) 이 되면 EGL, 아니면 OSMesa(CPU).
+           EGL 이 소프트웨어(llvmpipe)로만 돌면 OSMesa 보다 느려서 OSMesa 를 고릅니다.
+    Windows: wgl(GLFW 숨은 창) 하나만 시험 — 안 되면 False (물리 시뮬레이션 없이 가상 팔을 켭니다)."""
+    if os.environ.get("MUJOCO_GL"):
+        return True
+    if IS_WIN:
+        # TODO(win-verify): 원격 데스크톱·서비스 세션처럼 데스크톱이 없을 때 wgl 숨은 창이 만들어지는지
+        info = _gl_probe("wgl")
+        if info is None:
+            return False
+        os.environ["MUJOCO_GL"] = "wgl"
+        os.environ["OPENMIMIC_GL_INFO"] = info
+        return True
+    found = {}
+    for gl in ("egl", "osmesa"):
+        info = _gl_probe(gl)
+        if info is not None:
+            found[gl] = info
+    soft = ("llvmpipe", "softpipe", "swrast")
+    if "egl" in found and not any(x in found["egl"] for x in soft):
+        os.environ["MUJOCO_GL"] = "egl"
+    elif "osmesa" in found:
+        os.environ["MUJOCO_GL"] = "osmesa"
+    else:
+        os.environ["MUJOCO_GL"] = "egl"
+    os.environ["OPENMIMIC_GL_INFO"] = found.get(os.environ["MUJOCO_GL"], "")
+    return True

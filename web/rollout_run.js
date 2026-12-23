@@ -82,6 +82,12 @@ async function refresh(){
   else hb.style.display='none';
   joints(st);
   const tr=d.trials||{}, run=tr.run||{n:0,ok:0}, ck=tr.ckpt||{};
+  if(d.virtual){
+    const r=d.virtual.result; $('vres').style.display='';
+    $('vres').className='badge '+(r==='success'?'b-ok':r==='fail'?'b-bad':'b-virtual');
+    $('vres').textContent=r==='success'?'성공으로 자동 기록했습니다':r==='fail'?'실패로 자동 기록했습니다 — 시간 안에 큐브를 놓지 못했습니다'
+      :d.alive?'큐브가 초록 칸에 놓이면 성공으로 자동 기록합니다':'자동 기록 없음 — 중간에 끝났습니다';
+  }
   $('trun').textContent=run.ok+' 성공 / '+run.n+' 시도';
   $('tck').textContent=ck.n?(ck.ok+' / '+ck.n+' ('+ck.rate+'%)'):'기록 없음';
   $('tail').textContent=(st.err?'!! '+st.err+'\n\n':'')+(d.tail||'');
